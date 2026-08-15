@@ -1,0 +1,63 @@
+# tokito-mcp — standalone VPS stack (board #18: host on mcp.tokito.dev)
+#
+# Decoupled from hana-chat: its own compose project, its own lifecycle.
+# Mirrors how supabase / hytale run as independent stacks on the same box.
+#
+# The image is PULLED from GHCR (built by .github/workflows/release.yml) — we do
+# NOT build on the box. symbols.sqlite is baked into the image, so there are no
+# volumes and `docker compose up -d` is enough to come up.
+#
+# Deploy:
+#   cd /opt/tokito-mcp
+#   cp .env.example .env && $EDITOR .env      # pin TOKITO_MCP_VERSION
+#   docker login ghcr.io                       # if the GHCR package is private
+#   docker compose pull && docker compose up -d
+#
+# TLS / public ingress is layered on top — pick ONE:
+#   A) shared Caddy   → see deploy/vps/README.md §A + caddy-sites/mcp.tokito.dev.caddy
+#   B) cloudflared    → docker compose -f docker-compose.yml -f docker-compose.cloudflared.yml up -d
+#
+# Project name is pinned so `docker compose ls` shows `tokito-mcp` distinctly.
+name: tokito-mcp
+
+services:
+  tokito-mcp:
+    image: ghcr.io/tokitoai/tokito-mcp:${TOKITO_MCP_VERSION:?set TOKITO_MCP_VERSION to an immutable release tag}
+    restart: unless-stopped
+    # The server binds 0.0.0.0:8090 inside the container (image default).
+    environment:
+      TOKITO_MCP_ADDR: 0.0.0.0:8090
+      TOKITO_MCP_CACHE: ${TOKITO_MCP_CACHE:-2048}
+      RUST_LOG: ${RUST_LOG:-tokito_mcp_server=info,tower_http=info}
+      # Exposure knobs (v0.1.1+). Empty = server defaults (loopback-only host
+      # allowlist, no CORS, 256 sessions). Set in .env for public deployments.
+      TOKITO_MCP_ALLOWED_HOSTS: ${TOKITO_MCP_ALLOWED_HOSTS:-}
+      TOKITO_MCP_ALLOWED_ORIGINS: ${TOKITO_MCP_ALLOWED_ORIGINS:-}
+      TOKITO_MCP_MAX_SESSIONS: ${TOKITO_MCP_MAX_SESSIONS:-256}
+    # Loopback publish for on-box smoke tests (curl http://127.0.0.1:8090/v1/health).
+    # NOT public — the AWS security group never needs 8090 opened; TLS ingress is
+    # handled by Caddy (A) or cloudflared (B) reaching the container over the
+    # shared docker network, not via this host port.
+    ports:
+      - "127.0.0.1:8090:8090"
+    # NOTE: the image's baked-in HEALTHCHECK calls `wget`, which is NOT installed
+    # in its debian-slim runtime — so it always reports unhealthy (image bug; see
+    # board). We override with a bash /dev/tcp probe: the server binds :8090 only
+    # after the artifact is loaded, so port-open is a valid readiness signal.
+    # (bash is present in the image; curl/wget/nc are not.)
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8090"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    networks:
+      - tokito-edge
+
+# Shared external bridge. Caddy (approach A) joins the SAME network so it can
+# reach the service by name: `reverse_proxy tokito-mcp:8090`.
+# Create once, out of band, so it survives stack recreation:
+#   docker network create tokito-edge
+networks:
+  tokito-edge:
+    external: true

@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+ROOT=${TOKITO_OFFSITE_BACKUP_ROOT:-/srv/tokito-backups}
+DAILY_KEEP=${DAILY_KEEP:-7}
+WEEKLY_KEEP=${WEEKLY_KEEP:-4}
+command_line=${SSH_ORIGINAL_COMMAND:-}
+read -r operation archive expected_sha expected_bytes extra <<< "$command_line"
+
+[[ -z ${extra:-} && "$archive" =~ ^ai-data-[0-9]{8}T[0-9]{6}Z\.tar\.gz\.age$ ]] || exit 64
+[[ "$expected_sha" =~ ^[0-9a-f]{64}$ ]] || exit 64
+[[ "$expected_bytes" =~ ^[1-9][0-9]*$ ]] || exit 64
+[[ "$ROOT" == /* ]] || exit 78
+
+umask 077
+install -d -m 0700 "$ROOT/archives" "$ROOT/.incoming"
+final="$ROOT/archives/$archive"
+
+receipt() {
+  python3 - "$archive" "$expected_sha" "$expected_bytes" <<'PY'
+import json, sys
+print(json.dumps({"outcome": "verified", "archive": sys.argv[1],
+                  "sha256": sys.argv[2], "bytes": int(sys.argv[3])},
+                 separators=(",", ":")))
+PY
+}
+
+case "$operation" in
+  put)
+    incoming=$(mktemp "$ROOT/.incoming/$archive.XXXXXX")
+    trap 'rm -f -- "$incoming"' EXIT
+    cat > "$incoming"
+    actual_bytes=$(wc -c < "$incoming" | tr -d ' ')
+    actual_sha=$(sha256sum "$incoming" | awk '{print $1}')
+    [[ "$actual_bytes" == "$expected_bytes" && "$actual_sha" == "$expected_sha" ]] || exit 74
+    if [[ -e "$final" ]]; then
+      [[ "$(wc -c < "$final" | tr -d ' ')" == "$expected_bytes" ]]
+      [[ "$(sha256sum "$final" | awk '{print $1}')" == "$expected_sha" ]]
+      rm -f -- "$incoming"
+    else
+      mv "$incoming" "$final"
+      chmod 0600 "$final"
+    fi
+    receipt
+    ;;
+  verify)
+    [[ -f "$final" ]]
+    [[ "$(wc -c < "$final" | tr -d ' ')" == "$expected_bytes" ]]
+    [[ "$(sha256sum "$final" | awk '{print $1}')" == "$expected_sha" ]]
+    receipt
+    ;;
+  *) exit 64 ;;
+esac

@@ -1,0 +1,28 @@
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  validate-recovery:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Validate Cloud recovery automation
+        run: bash recovery/deploy/vps/validate.sh
+  validate-observability:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Validate production observability configuration
+        run: |
+          root=observability/deploy/vps
+          mkdir -p "$root/secrets"
+          printf 'existing-token-must-survive-validation\n' > "$root/secrets/metrics-token"
+          printf 'existing-password-must-survive-validation\n' > "$root/secrets/grafana-admin-password"
+          before=$(sha256sum "$root"/secrets/*)
+          "$root/validate.sh"
+          after=$(sha256sum "$root"/secrets/*)
+          test "$before" = "$after"

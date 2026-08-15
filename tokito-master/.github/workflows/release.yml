@@ -1,0 +1,400 @@
+name: release
+
+# Build the platform installers for each supported OS and attach them to the
+# GitHub Release that triggered the run. Tag pushes alone do nothing — Joel
+# manually creates the Release in the GitHub UI, the workflow then uploads
+# its artifacts to that Release.
+#
+# `workflow_dispatch` is kept as a safety valve so we can dry-run a build
+# against an existing tag (the `tag` input names the Release to upload to)
+# without having to create a new Release every time we want to iterate.
+
+on:
+  release:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to upload to (e.g. v0.1.0)"
+        required: true
+      platform:
+        description: "Platform to rebuild"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - all
+          - linux
+          - windows
+          - macos
+
+permissions:
+  contents: write   # required for `gh release upload`
+
+concurrency:
+  group: release-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+  RUST_BACKTRACE: 1
+  RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+# `SCCACHE_GHA_ENABLED` + `RUSTC_WRAPPER=sccache` live on each job rather
+# than at the workflow level — mirroring the rule from ci.yml so a future
+# container-using job (cargo-deny, etc.) can't accidentally inherit a
+# wrapper it doesn't have installed.
+
+jobs:
+  # ----------------------------------------------------------------------------
+  # Windows — NSIS installer.
+  # ----------------------------------------------------------------------------
+  windows-nsis:
+    if: github.event_name == 'release' || inputs.platform == 'all' || inputs.platform == 'windows'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: "sccache"
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+
+      - name: Authorize private TokitoAI git deps
+        shell: bash
+        run: git config --global url."https://x-access-token:${{ secrets.VTRON_DEPS_TOKEN }}@github.com/TokitoAI/".insteadOf "https://github.com/TokitoAI/"
+
+      - uses: dtolnay/rust-toolchain@98e1b82157cd469e843cb7f524c1313b4ad9492c # 1.88
+
+      - name: Set up sccache
+        uses: mozilla-actions/sccache-action@1583d6b38d7be47f593cb472781bbb21cab4321e # v0.0.10
+
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        with:
+          prefix-key: release-windows
+
+      - name: Install NSIS
+        shell: pwsh
+        run: choco install nsis -y --no-progress
+
+      - name: Build release binary
+        run: cargo build --locked --release -p tokito-native
+
+      - name: Stage Windows app
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $stage = Join-Path $PWD "target\nsis\app"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "target\release\tokito-native.exe" (Join-Path $stage "Tokito.exe")
+          Copy-Item -Recurse "assets" (Join-Path $stage "assets")
+          @"
+          Tokito - desktop schematic studio. Describe the board; AI drafts; you refine.
+
+          Tokito's AI and catalog services are configured by the product.
+
+          First launch may prepare the local database.
+          Designs live under %LOCALAPPDATA%\tokito.
+          "@ | Set-Content -Encoding UTF8 (Join-Path $stage "README.txt")
+
+      - name: Build NSIS installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = "${env:RELEASE_TAG}" -replace '^v', ''
+          if ($version -match '^(\d+)\.(\d+)\.(\d+)') {
+            $viVersion = "$($Matches[1]).$($Matches[2]).$($Matches[3]).0"
+          } else {
+            $viVersion = "0.0.0.0"
+          }
+          $outDir = Join-Path $PWD "target\nsis"
+          $sourceDir = Join-Path $PWD "target\nsis\app"
+          $iconFile = Join-Path $PWD "assets\icons\tokito.ico"
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          $outFile = Join-Path $outDir "tokito-${env:RELEASE_TAG}-x86_64-setup.exe"
+          $makensis = Join-Path ${env:ProgramFiles(x86)} "NSIS\makensis.exe"
+          & $makensis `
+            "/DPRODUCT_VERSION=$version" `
+            "/DVI_PRODUCT_VERSION=$viVersion" `
+            "/DSOURCE_DIR=$sourceDir" `
+            "/DICON_FILE=$iconFile" `
+            "/DOUT_FILE=$outFile" `
+            "packaging\windows\tokito.nsi"
+
+      - name: Smoke finished Windows installer
+        shell: pwsh
+        run: |
+          $version = "${env:RELEASE_TAG}" -replace '^v', ''
+          & packaging\windows\verify-package.ps1 `
+            -Installer "target\nsis\tokito-${env:RELEASE_TAG}-x86_64-setup.exe" `
+            -Version $version
+
+      - name: Upload to release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python scripts\upload_release_assets.py `
+            --repo "${env:GITHUB_REPOSITORY}" `
+            --tag "${env:RELEASE_TAG}" `
+            "target\nsis\tokito-${env:RELEASE_TAG}-x86_64-setup.exe"
+
+  # ----------------------------------------------------------------------------
+  # Linux — .deb (cargo-deb) + AppImage (appimagetool).
+  # ----------------------------------------------------------------------------
+  linux:
+    if: github.event_name == 'release' || inputs.platform == 'all' || inputs.platform == 'linux'
+    # Build against the oldest supported glibc baseline. The mutable VPS host
+    # previously produced v0.0.10 binaries requiring GLIBC_2.43, which could
+    # not start on Ubuntu 24.04 despite installing successfully.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: "sccache"
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+
+      - name: Authorize private TokitoAI git deps
+        shell: bash
+        run: git config --global url."https://x-access-token:${{ secrets.VTRON_DEPS_TOKEN }}@github.com/TokitoAI/".insteadOf "https://github.com/TokitoAI/"
+
+      - uses: dtolnay/rust-toolchain@98e1b82157cd469e843cb7f524c1313b4ad9492c # 1.88
+
+      - name: Set up sccache
+        uses: mozilla-actions/sccache-action@1583d6b38d7be47f593cb472781bbb21cab4321e # v0.0.10
+
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        with:
+          prefix-key: release-linux
+
+      - name: Install native deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libgtk-3-dev \
+            libx11-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libxkbcommon-dev \
+            libwayland-dev \
+            fuse \
+            libfuse2
+
+      - name: Install cargo-deb
+        run: cargo install cargo-deb --locked --version "~2"
+
+      - name: Build release binary
+        run: cargo build --locked --release -p tokito-native
+
+      - name: Build .deb
+        run: cargo deb -p tokito-native --no-build
+
+      - name: Align .deb filename with release tag
+        run: |
+          set -euo pipefail
+          deb_version="${RELEASE_TAG#v}"
+          dest="target/debian/tokito_${deb_version}-1_amd64.deb"
+          for deb in target/debian/*.deb; do
+            if [ "$deb" != "$dest" ]; then
+              mv "$deb" "$dest"
+            fi
+          done
+
+      - name: Stage AppDir
+        run: |
+          set -euo pipefail
+          APPDIR="$PWD/AppDir"
+          mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons/hicolor"
+          cp target/release/tokito-native "$APPDIR/usr/bin/tokito"
+          cp packaging/linux/tokito.desktop "$APPDIR/usr/share/applications/tokito.desktop"
+          cp packaging/linux/tokito.desktop "$APPDIR/tokito.desktop"
+          cp packaging/linux/appimage/AppRun "$APPDIR/AppRun"
+          chmod +x "$APPDIR/AppRun" "$APPDIR/usr/bin/tokito"
+          cp -r assets/icons/hicolor "$APPDIR/usr/share/icons/"
+          # AppImage requires a top-level square PNG named after the .desktop's
+          # Icon= entry — pick the largest we have so downscaling looks right.
+          cp assets/icons/hicolor/256x256/apps/tokito.png "$APPDIR/tokito.png"
+
+      - name: Build AppImage
+        run: |
+          set -euo pipefail
+          curl -fsSL -o appimagetool \
+            https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 \
+            ./appimagetool AppDir Tokito-${RELEASE_TAG}-x86_64.AppImage
+
+      - name: Install package smoke verifier
+        run: |
+          set -euo pipefail
+          if ! command -v desktop-file-validate >/dev/null; then
+            sudo apt-get update
+            sudo env DEBIAN_FRONTEND=noninteractive \
+              apt-get install -y --no-install-recommends desktop-file-utils
+            sudo rm -rf /var/lib/apt/lists/*
+          fi
+
+      - name: Smoke finished Linux packages
+        run: |
+          packaging/linux/verify-package.sh \
+            "target/debian/tokito_${RELEASE_TAG#v}-1_amd64.deb" \
+            "Tokito-${RELEASE_TAG}-x86_64.AppImage" \
+            "${RELEASE_TAG#v}"
+
+      - name: Upload to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          python3 scripts/upload_release_assets.py \
+            --repo "$GITHUB_REPOSITORY" \
+            --tag "$RELEASE_TAG" \
+            target/debian/*.deb \
+            Tokito-${RELEASE_TAG}-x86_64.AppImage
+
+  # ----------------------------------------------------------------------------
+  # macOS — universal-binary tarball for the Homebrew tap.
+  # ----------------------------------------------------------------------------
+  macos-tarball:
+    if: github.event_name == 'release' || inputs.platform == 'all' || inputs.platform == 'macos'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: "sccache"
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+
+      - name: Authorize private TokitoAI git deps
+        shell: bash
+        run: git config --global url."https://x-access-token:${{ secrets.VTRON_DEPS_TOKEN }}@github.com/TokitoAI/".insteadOf "https://github.com/TokitoAI/"
+
+      - uses: dtolnay/rust-toolchain@98e1b82157cd469e843cb7f524c1313b4ad9492c # 1.88
+
+      # The `targets:` input on dtolnay/rust-toolchain@1.88 silently no-ops on
+      # the macos-latest runner (host is aarch64; the x86_64 target wasn't
+      # actually installed, breaking `cargo build --target x86_64-apple-darwin`
+      # in v0.0.1-beta's release run with E0463 "can't find crate for `core`").
+      # Explicit `rustup target add` is foolproof.
+      - name: Add Apple targets
+        run: |
+          rustup target add x86_64-apple-darwin aarch64-apple-darwin
+
+      - name: Set up sccache
+        uses: mozilla-actions/sccache-action@1583d6b38d7be47f593cb472781bbb21cab4321e # v0.0.10
+
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        with:
+          prefix-key: release-macos
+
+      - name: Build release binaries (x86_64 + aarch64)
+        run: |
+          cargo build --locked --release -p tokito-native --target x86_64-apple-darwin
+          cargo build --locked --release -p tokito-native --target aarch64-apple-darwin
+
+      - name: Lipo into universal binary
+        run: |
+          set -euo pipefail
+          mkdir -p staging
+          lipo -create -output staging/tokito \
+            target/x86_64-apple-darwin/release/tokito-native \
+            target/aarch64-apple-darwin/release/tokito-native
+          cp -r assets staging/assets
+          cp README.md LICENSE staging/
+
+      - name: Tarball + SHA256
+        run: |
+          set -euo pipefail
+          ART="tokito-${RELEASE_TAG}-macos-universal.tar.gz"
+          tar -C staging -czf "$ART" .
+          shasum -a 256 "$ART" > "${ART}.sha256"
+          cat "${ART}.sha256"
+
+      - name: Smoke finished macOS package
+        run: |
+          packaging/macos/verify-package.sh \
+            "$RELEASE_TAG" \
+            "tokito-${RELEASE_TAG}-macos-universal.tar.gz" \
+            "tokito-${RELEASE_TAG}-macos-universal.tar.gz.sha256" \
+            native/Cargo.toml
+
+      - name: Upload to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          python3 scripts/upload_release_assets.py \
+            --repo "$GITHUB_REPOSITORY" \
+            --tag "$RELEASE_TAG" \
+            "tokito-${RELEASE_TAG}-macos-universal.tar.gz" \
+            "tokito-${RELEASE_TAG}-macos-universal.tar.gz.sha256"
+
+      - name: Propose verified Homebrew formula update
+        env:
+          GH_TOKEN: ${{ secrets.VTRON_DEPS_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${GH_TOKEN:?VTRON_DEPS_TOKEN is required for Homebrew promotion}"
+
+          archive="tokito-${RELEASE_TAG}-macos-universal.tar.gz"
+          sidecar="${archive}.sha256"
+          tap_dir="${RUNNER_TEMP}/homebrew-tokito"
+          branch="release/tokito-${RELEASE_TAG}"
+          title="Promote Tokito ${RELEASE_TAG}"
+
+          gh auth setup-git
+          gh repo clone TokitoAI/homebrew-tokito "$tap_dir"
+          git -C "$tap_dir" fetch origin --prune
+          if git -C "$tap_dir" show-ref --verify --quiet "refs/remotes/origin/${branch}"; then
+            git -C "$tap_dir" switch -c "$branch" --track "origin/${branch}"
+            git -C "$tap_dir" merge --no-edit origin/main
+          else
+            git -C "$tap_dir" switch -c "$branch" origin/main
+          fi
+
+          python3 scripts/promote_homebrew.py \
+            --tag "$RELEASE_TAG" \
+            --archive "$archive" \
+            --sidecar "$sidecar" \
+            --formula "$tap_dir/Formula/tokito.rb" \
+            --manifest native/Cargo.toml
+
+          if git -C "$tap_dir" diff --quiet origin/main -- Formula/tokito.rb; then
+            echo "Homebrew formula already matches ${RELEASE_TAG}; nothing to propose."
+            exit 0
+          fi
+
+          issue_number="$(gh issue list --repo TokitoAI/homebrew-tokito --state open \
+            --search "${title} in:title" --json number,title \
+            --jq ".[] | select(.title == \"${title}\") | .number" | head -n 1)"
+          if [ -z "$issue_number" ]; then
+            issue_url="$(gh issue create --repo TokitoAI/homebrew-tokito \
+              --title "$title" \
+              --body "Promote the verified macOS universal artifact and checksum for ${RELEASE_TAG}. Created automatically by the Tokito release workflow.")"
+            issue_number="${issue_url##*/}"
+          fi
+
+          git -C "$tap_dir" config user.name "github-actions[bot]"
+          git -C "$tap_dir" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git -C "$tap_dir" diff --quiet -- Formula/tokito.rb; then
+            git -C "$tap_dir" add Formula/tokito.rb
+            git -C "$tap_dir" commit -m "formula: promote Tokito ${RELEASE_TAG} (#${issue_number})"
+          fi
+          git -C "$tap_dir" push --set-upstream origin "$branch"
+
+          pr_url="$(gh pr list --repo TokitoAI/homebrew-tokito --state open --head "$branch" \
+            --json url --jq '.[0].url // empty')"
+          if [ -z "$pr_url" ]; then
+            pr_url="$(gh pr create --repo TokitoAI/homebrew-tokito \
+              --base main --head "$branch" --title "$title" \
+              --body "Closes #${issue_number}\n\nVerified and proposed automatically by Tokito's release workflow.")"
+          fi
+          gh pr merge --repo TokitoAI/homebrew-tokito "$pr_url" --auto --squash

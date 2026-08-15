@@ -1,0 +1,36 @@
+[package]
+name = "tokito-ai-symbol-extractor"
+description = "Vision extraction of tokito.symbol-spec.v1 from DS-ViRe evidence bundles."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+repository.workspace = true
+
+[[bin]]
+name = "tokito-symbol-extractor"
+path = "src/bin/tokito-symbol-extractor.rs"
+
+[dependencies]
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
+hex = "0.4"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+# Frozen pipeline wire types + the deterministic compiler live here so the
+# extractor, the ingestion service, tokito-mcp and the desktop all agree.
+# Pinned to a revision rather than v0.1.3: the `package` property fix and the
+# `tokito-symbol-compile` CLI the demo runner invokes both landed after that tag.
+tokito-catalog = { git = "https://github.com/TokitoAI/tokito-catalog", rev = "17e3ad7892755d9dba29bc46f68e41e9c626e0cc" }
+
+[dev-dependencies]
+# A stub Messages API for the end-to-end extraction test: the assertion is about
+# our two-pass pipeline, and a test that required a live API key would be skipped
+# in CI.
+axum = "0.7"
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }

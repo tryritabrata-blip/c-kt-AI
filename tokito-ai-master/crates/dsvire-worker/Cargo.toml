@@ -1,0 +1,30 @@
+[package]
+name = "tokito-ai-dsvire-worker"
+description = "Durable leased worker for the DS-ViRe retrieval and symbol publication pipeline."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+repository.workspace = true
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+futures-util = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["io", "rt"] }
+tokito-ai-catalog-ingestion = { path = "../catalog-ingestion" }
+tokito-ai-dsvire-jobs = { path = "../dsvire-jobs" }
+tokito-ai-dsvire-storage = { path = "../dsvire-storage" }
+tokito-ai-symbol-extractor = { path = "../symbol-extractor" }
+tokito-catalog = { git = "https://github.com/TokitoAI/tokito-catalog", rev = "17e3ad7892755d9dba29bc46f68e41e9c626e0cc" }
+tracing = "0.1"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+axum = "0.7"
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+tempfile = "3"

@@ -1,0 +1,14 @@
+# Private live generated-symbol catalog from the Tokito AI data volume.
+# Add this overlay only after TOKITO_GENERATED_DATA_DIR is set in .env.
+services:
+  tokito-mcp:
+    environment:
+      TOKITO_MCP_GENERATED_SOURCE_DB: /data/generated/generated.sqlite
+      TOKITO_MCP_GENERATED_PACK_DB: /data/generated-packs/generated-catalog.sqlite
+      TOKITO_MCP_GENERATED_REFRESH_SECONDS: ${TOKITO_MCP_GENERATED_REFRESH_SECONDS:-30}
+    volumes:
+      # Writer-side Cloud state is read-only. MCP validates a consistent
+      # snapshot into a separate atomic pack directory and never treats the
+      # ingestion schema as a served catalog.
+      - ${TOKITO_GENERATED_DATA_DIR:?set TOKITO_GENERATED_DATA_DIR}:/data/generated:ro
+      - ${TOKITO_GENERATED_PACK_DIR:?set TOKITO_GENERATED_PACK_DIR}:/data/generated-packs

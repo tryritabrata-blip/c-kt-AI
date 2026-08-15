@@ -1,0 +1,15 @@
+/target/
+**/*.rs.bk
+*.pdb
+
+.env
+.env.*
+!.env.example
+*.log
+__pycache__/
+*.py[cod]
+
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

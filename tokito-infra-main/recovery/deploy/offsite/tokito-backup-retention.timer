@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily independent Tokito Cloud backup retention
+
+[Timer]
+OnCalendar=*-*-* 04:17:00 UTC
+Persistent=true
+RandomizedDelaySec=10m
+Unit=tokito-backup-retention.service
+
+[Install]
+WantedBy=timers.target

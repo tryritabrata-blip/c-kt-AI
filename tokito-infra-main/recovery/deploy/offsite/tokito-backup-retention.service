@@ -1,0 +1,22 @@
+[Unit]
+Description=Retain independent Tokito Cloud recovery points
+Documentation=https://github.com/TokitoAI/tokito-infra
+ConditionPathIsDirectory=/srv/tokito-backups/archives
+
+[Service]
+Type=oneshot
+User=tokito-backup
+Group=tokito-backup
+ExecStart=/usr/local/libexec/tokito-cloud-backup-retention.py --archive-dir /srv/tokito-backups/archives --daily 7 --weekly 4
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/srv/tokito-backups
+NoNewPrivileges=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

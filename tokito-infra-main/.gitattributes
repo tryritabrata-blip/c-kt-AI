@@ -1,0 +1,5 @@
+*.sh text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.json text eol=lf
+recovery/deploy/vps/* text eol=lf

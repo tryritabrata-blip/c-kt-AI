@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tokito — launching soon</title>
+<meta name="description" content="Tokito is an AI-native desktop schematic studio. Describe the board. AI drafts it. You own the schematic. Join the waitlist.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%2307101E'/%3E%3Ccircle cx='8' cy='8' r='4.2' fill='%2308C9AA'/%3E%3Ccircle cx='8' cy='8' r='1.8' fill='%235456F0'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --navy: #07101E;
+    --navy-raise: #0B1728;
+    --ink: #E8EEF7;
+    --ink-dim: #8A97AB;
+    --ink-faint: #4A5568;
+    --mint: #08C9AA;
+    --indigo: #5456F0;
+    --indigo-soft: #6E67FF;
+    --orange: #E07820;
+    --line: rgba(232, 238, 247, 0.13);
+    --mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body { height: 100%; }
+
+  body {
+    font-family: var(--mono);
+    color: var(--ink);
+    background-color: var(--navy);
+    background-image:
+      radial-gradient(ellipse 120% 90% at 50% -20%, rgba(84, 86, 240, 0.14), transparent 60%),
+      radial-gradient(ellipse 100% 80% at 85% 110%, rgba(8, 201, 170, 0.08), transparent 55%),
+      radial-gradient(rgba(232, 238, 247, 0.075) 1px, transparent 1px);
+    background-size: 100% 100%, 100% 100%, 26px 26px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ---- schematic sheet frame ---- */
+  .sheet {
+    position: fixed;
+    inset: 14px;
+    border: 1px solid var(--line);
+    pointer-events: none;
+    z-index: 3;
+  }
+  .sheet::before, .sheet::after {
+    content: "";
+    position: absolute;
+    inset: 6px;
+    border: 1px solid rgba(232, 238, 247, 0.05);
+  }
+  .sheet::after { display: none; }
+
+  .coord {
+    position: absolute;
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    color: var(--ink-faint);
+    user-select: none;
+  }
+  .coord.c1 { top: -4px; left: 25%; transform: translateY(-100%); }
+  .coord.c2 { top: -4px; left: 50%; transform: translateY(-100%); }
+  .coord.c3 { top: -4px; left: 75%; transform: translateY(-100%); }
+  .coord.ca { left: -8px; top: 33%; transform: translateX(-100%); }
+  .coord.cb { left: -8px; top: 66%; transform: translateX(-100%); }
+
+  /* ---- title block, bottom-right, like a sheet frame ---- */
+  .titleblock {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    z-index: 4;
+    border: 1px solid var(--line);
+    background: rgba(7, 16, 30, 0.85);
+    font-size: 10.5px;
+    line-height: 1;
+    letter-spacing: 0.06em;
+    color: var(--ink-dim);
+    user-select: none;
+  }
+  .titleblock .row {
+    display: flex;
+    border-top: 1px solid var(--line);
+  }
+  .titleblock .row:first-child { border-top: 0; }
+  .titleblock .cell {
+    padding: 7px 12px 6px;
+    border-left: 1px solid var(--line);
+    white-space: nowrap;
+  }
+  .titleblock .cell:first-child { border-left: 0; }
+  .titleblock .k { color: var(--ink-faint); margin-right: 8px; }
+  .titleblock .title-cell { color: var(--ink); letter-spacing: 0.14em; }
+  .titleblock .soon { color: var(--mint); }
+
+  /* ---- layout ---- */
+  .page {
+    position: relative;
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+    padding: 52px clamp(28px, 7vw, 96px) 120px;
+    z-index: 2;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    animation: rise 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+  header .mark { width: 30px; height: 32px; display: block; }
+  header .word {
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.22em;
+    text-transform: lowercase;
+  }
+  header .chip {
+    font-size: 9.5px;
+    letter-spacing: 0.18em;
+    color: var(--mint);
+    border: 1px solid rgba(8, 201, 170, 0.35);
+    border-radius: 3px;
+    padding: 3px 7px 2px;
+    margin-left: 2px;
+  }
+
+  main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    max-width: 880px;
+    padding: 64px 0;
+  }
+
+  .refdes {
+    font-size: 11px;
+    letter-spacing: 0.28em;
+    color: var(--ink-dim);
+    margin-bottom: 26px;
+    animation: rise 0.7s 0.12s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+  .refdes .dot { color: var(--mint); }
+
+  h1 {
+    font-size: clamp(34px, 6.4vw, 64px);
+    line-height: 1.12;
+    font-weight: 700;
+    letter-spacing: -0.028em;
+  }
+  h1 .l { display: block; animation: rise 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+  h1 .l:nth-child(1) { animation-delay: 0.2s; }
+  h1 .l:nth-child(2) { animation-delay: 0.34s; color: var(--mint); }
+  h1 .l:nth-child(3) { animation-delay: 0.48s; }
+  h1 .u {
+    text-decoration: underline;
+    text-decoration-color: var(--indigo-soft);
+    text-decoration-thickness: 3px;
+    text-underline-offset: 8px;
+  }
+
+  .sub {
+    margin-top: 30px;
+    max-width: 56ch;
+    font-size: 14.5px;
+    line-height: 1.75;
+    color: var(--ink-dim);
+    animation: rise 0.8s 0.62s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+
+  /* ---- waitlist form ---- */
+  form {
+    margin-top: 44px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    max-width: 560px;
+    animation: rise 0.8s 0.74s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+  .hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+
+  input[type="email"] {
+    flex: 1 1 260px;
+    font: inherit;
+    font-size: 14px;
+    color: var(--ink);
+    background: var(--navy-raise);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 14px 16px;
+    outline: none;
+    transition: border-color 0.18s, box-shadow 0.18s;
+  }
+  input[type="email"]::placeholder { color: var(--ink-faint); }
+  input[type="email"]:focus {
+    border-color: var(--mint);
+    box-shadow: 0 0 0 3px rgba(8, 201, 170, 0.16);
+  }
+
+  button {
+    font: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: #052018;
+    background: var(--mint);
+    border: 0;
+    border-radius: 6px;
+    padding: 14px 24px;
+    cursor: pointer;
+    transition: transform 0.15s, box-shadow 0.15s, opacity 0.15s;
+  }
+  button:hover { transform: translateY(-1px); box-shadow: 0 6px 24px rgba(8, 201, 170, 0.35); }
+  button:active { transform: translateY(0); }
+  button:disabled { opacity: 0.55; cursor: wait; transform: none; box-shadow: none; }
+
+  .status {
+    margin-top: 18px;
+    font-size: 12.5px;
+    letter-spacing: 0.02em;
+    color: var(--ink-faint);
+    min-height: 1.4em;
+    animation: rise 0.8s 0.86s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+  .status.ok { color: var(--mint); }
+  .status.err { color: var(--orange); }
+
+  footer {
+    position: fixed;
+    left: 22px;
+    bottom: 22px;
+    font-size: 10.5px;
+    letter-spacing: 0.08em;
+    color: var(--ink-faint);
+    z-index: 4;
+    user-select: none;
+  }
+
+  /* ---- background nets ---- */
+  .nets {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 1;
+    pointer-events: none;
+  }
+  .nets path {
+    fill: none;
+    stroke-width: 2;
+    stroke-linejoin: round;
+    stroke-linecap: square;
+    vector-effect: non-scaling-stroke;
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: draw 1.6s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  }
+  .nets .n-mint { stroke: rgba(8, 201, 170, 0.5); }
+  .nets .n-indigo { stroke: rgba(110, 103, 255, 0.45); animation-delay: 0.35s; }
+  .nets .n-faint { stroke: rgba(232, 238, 247, 0.1); animation-delay: 0.6s; }
+  .nets circle, .nets rect {
+    opacity: 0;
+    animation: pop 0.5s 1.5s ease-out forwards;
+  }
+  .nets .j-mint { fill: #08C9AA; }
+  .nets .j-indigo { fill: #6E67FF; }
+  .nets .j-faint { fill: rgba(232, 238, 247, 0.25); }
+  .nets .pad { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; }
+  .nets .pad-mint { stroke: rgba(8, 201, 170, 0.6); }
+  .nets .pad-indigo { stroke: rgba(110, 103, 255, 0.55); }
+
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+  @keyframes pop { to { opacity: 1; } }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(14px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, .nets path, .nets circle, .nets rect {
+      animation-duration: 0.01ms !important;
+      animation-delay: 0s !important;
+    }
+  }
+
+  /* Phone + tablet + short laptop windows: lock to the *stable* visible
+     viewport (100svh) so the waitlist never scrolls. Decorative sheet/nets
+     stay desktop-only — fixed chrome fights URL-bar resize on real devices. */
+  @media (max-width: 1100px), (max-height: 900px) {
+    .titleblock, .coord, .sheet, .nets { display: none !important; }
+
+    html, body {
+      height: 100%;
+      height: 100svh;
+      max-height: 100svh;
+      overflow: hidden;
+    }
+    body { position: relative; }
+
+    .page {
+      height: 100%;
+      height: 100svh;
+      max-height: 100svh;
+      min-height: 0;
+      overflow: hidden;
+      padding:
+        max(16px, env(safe-area-inset-top, 0px))
+        max(20px, env(safe-area-inset-right, 0px))
+        max(12px, env(safe-area-inset-bottom, 0px))
+        max(20px, env(safe-area-inset-left, 0px));
+      box-sizing: border-box;
+    }
+
+    header {
+      flex: 0 0 auto;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 10px;
+    }
+    header .mark {
+      width: clamp(22px, 3.2vh, 28px);
+      height: clamp(24px, 3.4vh, 30px);
+      flex-shrink: 0;
+    }
+    header .word {
+      font-size: clamp(13px, 1.8vh, 15px);
+      letter-spacing: 0.18em;
+    }
+    header .chip {
+      margin-left: 0;
+      font-size: clamp(8px, 1.2vh, 9.5px);
+      letter-spacing: 0.12em;
+      padding: 2px 6px 1px;
+    }
+
+    main {
+      flex: 1 1 auto;
+      min-height: 0;
+      max-width: 40rem;
+      width: 100%;
+      padding: clamp(8px, 2.2vh, 28px) 0 0;
+      justify-content: center;
+      gap: 0;
+    }
+
+    .refdes {
+      font-size: clamp(9px, 1.35vh, 11px);
+      letter-spacing: 0.14em;
+      line-height: 1.4;
+      margin-bottom: clamp(8px, 1.6vh, 18px);
+      max-width: 100%;
+    }
+
+    h1 {
+      font-size: clamp(22px, 4.6vh + 0.6vw, 44px);
+      line-height: 1.15;
+      letter-spacing: -0.02em;
+    }
+    h1 .l { display: block; }
+    h1 .u {
+      text-decoration-thickness: clamp(2px, 0.35vh, 3px);
+      text-underline-offset: clamp(4px, 0.7vh, 7px);
+    }
+
+    .sub {
+      margin-top: clamp(8px, 1.8vh, 20px);
+      max-width: 52ch;
+      font-size: clamp(12px, 1.7vh, 14.5px);
+      line-height: 1.45;
+    }
+
+    form {
+      margin-top: clamp(12px, 2.4vh, 28px);
+      flex-wrap: nowrap;
+      gap: 10px;
+      max-width: 34rem;
+      width: 100%;
+    }
+    input[type="email"] {
+      flex: 1 1 auto;
+      min-width: 0;
+      font-size: 16px; /* <16px triggers iOS focus zoom */
+      padding: clamp(10px, 1.5vh, 14px) 14px;
+      border-radius: 8px;
+      -webkit-appearance: none;
+      appearance: none;
+    }
+    button {
+      flex: 0 0 auto;
+      padding: clamp(10px, 1.5vh, 14px) 18px;
+      border-radius: 8px;
+      -webkit-appearance: none;
+      appearance: none;
+      white-space: nowrap;
+    }
+
+    .status {
+      margin-top: clamp(8px, 1.4vh, 14px);
+      font-size: clamp(11px, 1.4vh, 12.5px);
+      line-height: 1.35;
+      min-height: 1.2em;
+    }
+
+    footer {
+      position: static;
+      flex: 0 0 auto;
+      margin-top: auto;
+      padding: clamp(10px, 2vh, 20px) 0 0;
+      text-align: center;
+      left: auto;
+      bottom: auto;
+      font-size: clamp(9px, 1.2vh, 10.5px);
+    }
+  }
+
+  /* Narrow widths: stack the waitlist controls full-width. */
+  @media (max-width: 720px) {
+    form {
+      flex-direction: column;
+      max-width: none;
+    }
+    input[type="email"],
+    button {
+      flex: none;
+      width: 100%;
+    }
+  }
+
+  /* Short viewports (tablet landscape, phones): drop the refdes line and
+     tighten the blurb so everything still fits without scroll. */
+  @media (max-height: 720px) {
+    .refdes { display: none; }
+    .sub {
+      margin-top: clamp(6px, 1.2vh, 12px);
+      font-size: clamp(11px, 1.5vh, 13px);
+      line-height: 1.4;
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 3;
+      overflow: hidden;
+    }
+    h1 { font-size: clamp(20px, 5vh, 36px); }
+    form { margin-top: clamp(8px, 1.8vh, 16px); }
+  }
+
+  @media (max-height: 560px) {
+    .sub { -webkit-line-clamp: 2; }
+    header .chip { display: none; }
+  }
+
+  /* Very small phones: let the third headline line wrap. */
+  @media (max-width: 380px) {
+    h1 { font-size: clamp(22px, 7.5vw, 30px); }
+    h1 .l:nth-child(3) { white-space: normal; }
+  }
+</style>
+</head>
+<body>
+
+<svg class="nets" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <!-- mint net: enters top-right, steps down toward the hero -->
+  <path class="n-mint" pathLength="1" d="M1440 140 H1180 V300 H980 V420 H1210 V620 H1350"/>
+  <rect class="pad pad-mint" x="1342" y="612" width="16" height="16"/>
+  <circle class="j-mint" cx="1210" cy="420" r="4"/>
+  <circle class="j-mint" cx="1180" cy="300" r="4"/>
+  <!-- indigo net: rises from bottom-left -->
+  <path class="n-indigo" pathLength="1" d="M60 900 V720 H240 V560 H120 V400 H300"/>
+  <rect class="pad pad-indigo" x="292" y="392" width="16" height="16"/>
+  <circle class="j-indigo" cx="240" cy="560" r="4"/>
+  <!-- faint utility net across the top -->
+  <path class="n-faint" pathLength="1" d="M0 220 H340 V90 H720"/>
+  <circle class="j-faint" cx="340" cy="220" r="4"/>
+</svg>
+
+<div class="sheet" aria-hidden="true">
+  <span class="coord c1">1</span>
+  <span class="coord c2">2</span>
+  <span class="coord c3">3</span>
+  <span class="coord ca">A</span>
+  <span class="coord cb">B</span>
+</div>
+
+<div class="page">
+  <header>
+    <svg class="mark" viewBox="0 0 178 190" xmlns="http://www.w3.org/2000/svg" fill="none" role="img" aria-label="Tokito">
+      <g transform="translate(-424 -187)">
+        <path d="M450.36 187.92C435.072 187.92 424.88 200.268 424.88 218.3V345.7C424.88 363.732 437.424 376.08 455.652 376.08H463.1C483.092 376.08 498.968 360.008 498.968 339.232C498.968 330.02 494.264 322.376 486.032 317.476C474.272 310.42 468.196 299.836 468.196 287.488C468.196 271.612 478.584 258.872 494.068 252.992C498.772 251.228 500.34 245.936 497.596 241.82L474.664 204.776C469.568 194.388 462.512 187.92 450.36 187.92Z" fill="url(#tk_teal)"/>
+        <path d="M575.8 187.92C590.892 187.92 601.28 200.268 601.28 218.3V345.7C601.28 363.732 588.736 376.08 570.508 376.08H563.648C542.48 376.08 526.408 359.42 526.408 338.448C526.408 333.94 528.76 330.608 532.876 328.844C548.556 322.18 558.552 306.5 558.552 287.488C558.552 268.868 548.556 254.168 533.66 247.112C529.152 244.956 527.976 239.664 530.72 235.744L552.672 203.012C557.964 193.604 565.608 187.92 575.8 187.92Z" fill="url(#tk_purple)"/>
+        <path d="M513.08 338.448C541.008 338.448 563.648 315.808 563.648 287.88C563.648 259.952 541.008 237.312 513.08 237.312C485.152 237.312 462.512 259.952 462.512 287.88C462.512 315.808 485.152 338.448 513.08 338.448Z" fill="#FFFFFF"/>
+        <path d="M513.08 313.752C527.369 313.752 538.952 302.169 538.952 287.88C538.952 273.591 527.369 262.008 513.08 262.008C498.791 262.008 487.208 273.591 487.208 287.88C487.208 302.169 498.791 313.752 513.08 313.752Z" fill="url(#tk_dot)"/>
+      </g>
+      <defs>
+        <linearGradient id="tk_teal" x1="426.84" y1="187.92" x2="497.4" y2="376.08" gradientUnits="userSpaceOnUse">
+          <stop stop-color="#08C9AA"/><stop offset="0.55" stop-color="#22C3A7"/><stop offset="1" stop-color="#18B995"/>
+        </linearGradient>
+        <linearGradient id="tk_purple" x1="532.68" y1="189.88" x2="601.28" y2="376.08" gradientUnits="userSpaceOnUse">
+          <stop stop-color="#6662FA"/><stop offset="0.48" stop-color="#5456F0"/><stop offset="1" stop-color="#3440E4"/>
+        </linearGradient>
+        <radialGradient id="tk_dot" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(513.08 283.74) scale(31.0464)">
+          <stop stop-color="#6E67FF"/><stop offset="1" stop-color="#4E56ED"/>
+        </radialGradient>
+      </defs>
+    </svg>
+    <span class="word">tokito</span>
+    <span class="chip">LAUNCHING&nbsp;SOON</span>
+  </header>
+
+  <main>
+    <p class="refdes"><span class="dot">●</span>&nbsp; U1 — SCHEMATIC STUDIO, AI-NATIVE, DESKTOP</p>
+    <h1>
+      <span class="l">Describe the board.</span>
+      <span class="l">AI drafts it.</span>
+      <span class="l">You own the <span class="u">schematic</span>.</span>
+    </h1>
+    <p class="sub">
+      Tokito turns a hardware request into an engineering plan, a schematic, and a
+      BOM — proposed by AI, approved by you, refined on a native canvas. Symbols,
+      pin-anchored wiring, ERC, exports. Your design data never leaves your machine.
+    </p>
+
+    <form id="wl" novalidate>
+      <label class="hp" for="wl-web" aria-hidden="true">Leave this field empty
+        <input id="wl-web" type="text" name="website" tabindex="-1" autocomplete="off">
+      </label>
+      <input id="wl-email" type="email" name="email" required
+             placeholder="you@lab.dev" autocomplete="email" spellcheck="false"
+             aria-label="Email address">
+      <button id="wl-btn" type="submit">Join the waitlist</button>
+    </form>
+    <p class="status" id="wl-status" role="status">// be first on the bench when Tokito ships</p>
+  </main>
+
+  <footer>© 2026 Tokito</footer>
+</div>
+
+<div class="titleblock" aria-hidden="true">
+  <div class="row">
+    <div class="cell title-cell">TOKITO — SCHEMATIC STUDIO</div>
+  </div>
+  <div class="row">
+    <div class="cell"><span class="k">DOC</span>waitlist.sch</div>
+    <div class="cell"><span class="k">SHEET</span>1 / 1</div>
+  </div>
+  <div class="row">
+    <div class="cell"><span class="k">REV</span>pre-release</div>
+    <div class="cell"><span class="k">DATE</span><span class="soon">launching soon</span></div>
+  </div>
+</div>
+
+<script>
+  (function () {
+    var form = document.getElementById("wl");
+    var email = document.getElementById("wl-email");
+    var btn = document.getElementById("wl-btn");
+    var status = document.getElementById("wl-status");
+    var hp = document.getElementById("wl-web");
+
+    function setStatus(text, cls) {
+      status.textContent = text;
+      status.className = "status" + (cls ? " " + cls : "");
+    }
+
+    form.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      var value = email.value.trim();
+      if (!value || value.indexOf("@") < 1) {
+        setStatus("✗ ERC: that address doesn't look right — check it and retry", "err");
+        email.focus();
+        return;
+      }
+      if (hp.value) { // bot filled the honeypot: pretend success, send nothing
+        setStatus("✓ you're on the list — see you at launch", "ok");
+        form.reset();
+        return;
+      }
+      btn.disabled = true;
+      setStatus("… routing you in", "");
+      fetch("/v1/waitlist", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: value })
+      }).then(function (res) {
+        if (res.ok) {
+          setStatus("✓ you're on net WAITLIST — see you at launch", "ok");
+          form.reset();
+          btn.textContent = "You're in";
+        } else if (res.status === 422) {
+          setStatus("✗ ERC: that address failed validation — check it and retry", "err");
+          btn.disabled = false;
+        } else {
+          setStatus("✗ the gateway hiccuped — try again in a moment", "err");
+          btn.disabled = false;
+        }
+      }).catch(function () {
+        setStatus("✗ gateway unreachable — try again in a moment", "err");
+        btn.disabled = false;
+      });
+    });
+  })();
+</script>
+</body>
+</html>

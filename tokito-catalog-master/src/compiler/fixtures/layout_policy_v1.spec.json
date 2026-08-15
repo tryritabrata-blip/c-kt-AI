@@ -1,0 +1,229 @@
+{
+  "schema_version": "tokito.symbol-spec.v1",
+  "manufacturer": "Tokito Test Fixtures",
+  "mpn": "LAYOUT-POLICY-V1",
+  "package": "TEST-19",
+  "reference_prefix": "U",
+  "pins": [
+    {
+      "number": "1",
+      "name": "VDD",
+      "electrical": "power_in",
+      "style": "line",
+      "group": "supply_in",
+      "unit": 1,
+      "hidden": false,
+      "confidence": 0.99,
+      "evidence_region_ids": ["r_pinout_01", "r_pin_table_01"]
+    },
+    {
+      "number": "2",
+      "name": "VDDA",
+      "electrical": "power_in",
+      "style": "line",
+      "group": "supply_in",
+      "unit": 1,
+      "hidden": false,
+      "confidence": 0.99,
+      "evidence_region_ids": ["r_pinout_01", "r_pin_table_01"]
+    },
+    {
+      "number": "3",
+      "name": "GND",
+      "electrical": "power_in",
+      "style": "line",
+      "group": "supply_in",
+      "unit": 1,
+      "hidden": false,
+      "confidence": 0.99,
+      "evidence_region_ids": ["r_pinout_01", "r_pin_table_01"]
+    },
+    {
+      "number": "4",
+      "name": "VSSA",
+      "electrical": "power_in",
+      "style": "line",
+      "group": "supply_in",
+      "unit": 1,
+      "hidden": false,
+      "confidence": 0.99,
+      "evidence_region_ids": ["r_pinout_01", "r_pin_table_01"]
+    },
+    {
+      "number": "5",
+      "name": "NC",
+      "electrical": "no_connect",
+      "style": "line",
+      "unit": 1,
+      "hidden": false,
+      "confidence": 0.95,
+      "evidence_region_ids": ["r_pin_table_01"]
+    },
+    {
+      "number": "6",
+      "name": "EN",
+      "electrical": "input",
+      "style": "line",
+      "group": "control",
+      "unit": 1,
+      "hidden": false,
+      "confidence": 0.98,
+      "evidence_region_ids": ["r_pin_table_01"]
+    },
+    {
+      "number": "7",
+      "name": "CLK",
+      "electrical": "input",
+      "style": "clock",
+      "group": "control",
+      "unit": 1,
+      "hidden": false,
+      "confidence": 0.98,
+      "evidence_region_ids": ["r_pin_table_01"]
+    },
+    {
+      "number": "8",
+      "name": "RESET",
+      "electrical": "input",
+      "style": "input_low",
+      "group": "control",
+      "unit": 1,
+      "hidden": false,
+      "confidence": 0.97,
+      "evidence_region_ids": ["r_pin_table_01"]
+    },
+    {
+      "number": "9",
+      "name": "VOUT",
+      "electrical": "output",
+      "style": "line",
+      "group": "supply_out",
+      "unit": 1,
+      "hidden": false,
+      "confidence": 0.99,
+      "evidence_region_ids": ["r_pinout_01"]
+    },
+    {
+      "number": "10",
+      "name": "PGOOD",
+      "electrical": "open_collector",
+      "style": "line",
+      "group": "supply_out",
+      "unit": 1,
+      "hidden": false,
+      "confidence": 0.96,
+      "evidence_region_ids": ["r_pin_table_01"]
+    },
+    {
+      "number": "11",
+      "name": "PA0",
+      "electrical": "bidirectional",
+      "style": "line",
+      "group": "gpio_a",
+      "unit": 1,
+      "hidden": false,
+      "confidence": 0.94,
+      "evidence_region_ids": ["r_pinout_01"]
+    },
+    {
+      "number": "12",
+      "name": "PA1",
+      "electrical": "bidirectional",
+      "style": "line",
+      "group": "gpio_a",
+      "unit": 1,
+      "hidden": false,
+      "confidence": 0.94,
+      "evidence_region_ids": ["r_pinout_01"]
+    },
+    {
+      "number": "13",
+      "name": "PA2",
+      "electrical": "bidirectional",
+      "style": "line",
+      "group": "gpio_a",
+      "unit": 1,
+      "hidden": false,
+      "confidence": 0.94,
+      "evidence_region_ids": ["r_pinout_01"]
+    },
+    {
+      "number": "14",
+      "name": "PA3",
+      "electrical": "bidirectional",
+      "style": "line",
+      "group": "gpio_a",
+      "unit": 1,
+      "hidden": false,
+      "confidence": 0.94,
+      "evidence_region_ids": ["r_pinout_01"]
+    },
+    {
+      "number": "15",
+      "name": "PB0",
+      "electrical": "bidirectional",
+      "style": "line",
+      "group": "gpio_b",
+      "unit": 1,
+      "hidden": false,
+      "confidence": 0.93,
+      "evidence_region_ids": ["r_pinout_01"]
+    },
+    {
+      "number": "16",
+      "name": "PB1",
+      "electrical": "bidirectional",
+      "style": "line",
+      "group": "gpio_b",
+      "unit": 1,
+      "hidden": false,
+      "confidence": 0.93,
+      "evidence_region_ids": ["r_pinout_01"]
+    },
+    {
+      "number": "17",
+      "name": "PB2",
+      "electrical": "bidirectional",
+      "style": "line",
+      "group": "gpio_b",
+      "unit": 1,
+      "hidden": false,
+      "confidence": 0.93,
+      "evidence_region_ids": ["r_pinout_01"]
+    },
+    {
+      "number": "18",
+      "name": "PB3",
+      "electrical": "bidirectional",
+      "style": "line",
+      "group": "gpio_b",
+      "unit": 1,
+      "hidden": false,
+      "confidence": 0.93,
+      "evidence_region_ids": ["r_pinout_01"]
+    },
+    {
+      "number": "19",
+      "name": "SENSE",
+      "electrical": "passive",
+      "style": "line",
+      "unit": 1,
+      "hidden": false,
+      "confidence": 0.91,
+      "evidence_region_ids": ["r_pin_table_01"]
+    }
+  ],
+  "properties": {
+    "datasheet": "https://example.invalid/tokito/layout-policy-v1.pdf",
+    "description": "Synthetic fixture exercising every branch of layout policy v1",
+    "footprint": "",
+    "keywords": "fixture layout determinism"
+  },
+  "provenance": {
+    "evidence_datasheet_id": "tokito-fixture-layout-v1",
+    "evidence_content_sha256": "1f0e1d2c3b4a59687776859493a2b1c0dfeeddccbbaa99887766554433221100",
+    "extractor_version": "tokito-ai.symbol-extractor@0.1.0",
+    "model": "claude-sonnet-4-6",
+    "extracted_at": "2026-08-08T07:12:00Z"
+  }
+}

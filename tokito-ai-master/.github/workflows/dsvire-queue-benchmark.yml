@@ -1,0 +1,34 @@
+name: DS-ViRe queue capacity benchmark
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dsvire-queue-benchmark-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  benchmark:
+    runs-on: [self-hosted, Linux, X64, tokito-vps, private-build]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - uses: dtolnay/rust-toolchain@98e1b82157cd469e843cb7f524c1313b4ad9492c # 1.88
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+      - name: Run release-mode queue contention benchmark
+        run: >-
+          cargo run --locked --release -p tokito-ai-dsvire-jobs
+          --bin dsvire-queue-benchmark --
+          --json-out dsvire-queue-benchmark.json
+          --source-commit "$GITHUB_SHA"
+      - name: Publish benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: dsvire-queue-benchmark-${{ github.sha }}
+          path: dsvire-queue-benchmark.json
+          if-no-files-found: error
+          retention-days: 90

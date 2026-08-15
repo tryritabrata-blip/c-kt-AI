@@ -1,0 +1,29 @@
+# Approach B — Cloudflare Tunnel overlay (fully standalone, zero-touch on hana-chat).
+#
+# Use when you want NOTHING on the box's existing Caddy / security group changed:
+#   - cloudflared dials OUT to Cloudflare (no inbound port, no SG rule, no :443 fight).
+#   - TLS for mcp.tokito.dev terminates at Cloudflare's edge.
+#   - Requires tokito.dev to be on Cloudflare DNS.
+#
+# One-time setup (Cloudflare Zero Trust dashboard, or `cloudflared tunnel`):
+#   1. Create a tunnel  → get its token.
+#   2. Add a public hostname:  mcp.tokito.dev  →  http://tokito-mcp:8090
+#   3. Put the token in .env as TUNNEL_TOKEN=...
+#
+# Run:
+#   docker compose -f docker-compose.yml -f docker-compose.cloudflared.yml up -d
+#
+# With this overlay the localhost port publish in the base file is optional — the
+# tunnel reaches tokito-mcp over the tokito-edge network by name.
+services:
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?Set TUNNEL_TOKEN in .env (Cloudflare tunnel token)}
+    depends_on:
+      tokito-mcp:
+        condition: service_healthy
+    networks:
+      - tokito-edge

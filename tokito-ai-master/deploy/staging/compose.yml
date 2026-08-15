@@ -1,0 +1,106 @@
+name: tokito-staging
+
+services:
+  init-ai-data:
+    image: ${TOKITO_AI_IMAGE:?set immutable Cloud image}
+    user: root
+    entrypoint: ["chown", "10001:10001", "/data"]
+    volumes:
+      - ai-data:/data
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    security_opt: [no-new-privileges:true]
+    restart: "no"
+
+  dsvire:
+    image: ${TOKITO_DSVIRE_IMAGE:?set immutable DS-ViRe image}
+    restart: unless-stopped
+    environment:
+      DSVIRE_DATA_DIR: /data/dsvire
+      DSVIRE_SERVICE_TOKEN: ${TOKITO_DSVIRE_SERVICE_TOKEN:?set staging service token}
+    volumes:
+      - dsvire-data:/data/dsvire
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [staging]
+
+  orchestration-fixture:
+    image: ${TOKITO_DSVIRE_IMAGE:?set immutable DS-ViRe image}
+    command: ["python", "/fixture/orchestration_fixture.py"]
+    restart: unless-stopped
+    environment:
+      DSVIRE_SERVICE_TOKEN: ${TOKITO_DSVIRE_SERVICE_TOKEN:?set staging service token}
+      FIXTURE_MODEL_KEY: ${TOKITO_STAGING_FIXTURE_MODEL_KEY:?set staging fixture key}
+      FIXTURE_DELAY_MS: ${TOKITO_STAGING_FIXTURE_DELAY_MS:-0}
+    volumes:
+      - orchestration-fixture-data:/data/dsvire
+      - ./orchestration_fixture.py:/fixture/orchestration_fixture.py:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [staging]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  ai:
+    image: ${TOKITO_AI_IMAGE:?set immutable Cloud image}
+    restart: unless-stopped
+    environment:
+      TOKITO_AI_ADDR: 0.0.0.0:8080
+      TOKITO_AI_UPSTREAM_API_KEY: staging-unreachable-placeholder
+      TOKITO_AI_UPSTREAM_BASE_URL: http://127.0.0.1:9/v1
+      TOKITO_AI_DATA_DIR: /data
+      TOKITO_AI_JWT_SECRET: ${TOKITO_AI_JWT_SECRET:?set staging JWT secret}
+      TOKITO_AI_REQUIRE_AUTH: "true"
+      TOKITO_AI_FREE_REQUESTS_PER_WINDOW: "1"
+      TOKITO_AI_PRO_REQUESTS_PER_WINDOW: "1"
+      TOKITO_AI_REQUEST_WINDOW_SECONDS: "60"
+      TOKITO_AI_DSVIRE_URL: http://orchestration-fixture:8090
+      TOKITO_AI_DSVIRE_SERVICE_TOKEN: ${TOKITO_DSVIRE_SERVICE_TOKEN:?set staging service token}
+      TOKITO_AI_DSVIRE_WORKER_ENABLED: "true"
+      TOKITO_DSVIRE_CROP_ROOT: /data/orchestration-fixture
+      TOKITO_AI_EXTRACTOR_API_KEY: ${TOKITO_STAGING_FIXTURE_MODEL_KEY:?set staging fixture key}
+      ANTHROPIC_BASE_URL: http://orchestration-fixture:8090
+      TOKITO_AI_EXTRACTOR_MODEL: staging-orchestration-fixture
+      TOKITO_AI_DSVIRE_WORKERS: "1"
+      TOKITO_AI_DSVIRE_MAX_ACTIVE_JOBS: "5"
+      TOKITO_AI_DSVIRE_LEASE_SECONDS: "15"
+      TOKITO_AI_DSVIRE_HEARTBEAT_SECONDS: "3"
+      TOKITO_AI_DSVIRE_POLL_MILLISECONDS: "50"
+      RUST_LOG: tokito_ai_api=info,tokito_ai_llm_gateway=info
+    ports:
+      - 127.0.0.1:18081:8080
+    volumes:
+      - ai-data:/data
+      - dsvire-data:/data/dsvire:ro
+      - orchestration-fixture-data:/data/orchestration-fixture:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [staging]
+    depends_on:
+      init-ai-data:
+        condition: service_completed_successfully
+      dsvire:
+        condition: service_healthy
+      orchestration-fixture:
+        condition: service_healthy
+
+networks:
+  staging:
+
+volumes:
+  ai-data:
+  dsvire-data:
+  orchestration-fixture-data:

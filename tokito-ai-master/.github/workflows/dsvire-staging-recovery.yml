@@ -1,0 +1,132 @@
+name: DS-ViRe worker-enabled staging recovery drill
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Exact deployed tokito-ai release tag (vX.Y.Z)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tokito-ai-staging
+  cancel-in-progress: false
+
+jobs:
+  recovery:
+    environment: staging
+    runs-on: [self-hosted, linux, x64, tokito-vps]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - name: Validate exact deployed release
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
+          health=$(curl -fsS http://127.0.0.1:18081/v1/health)
+          [[ "$health" == *"\"version\":\"${RELEASE_TAG#v}\""* ]]
+          image=$(docker inspect tokito-staging-ai-1 --format '{{.Config.Image}}')
+          [[ "$image" == "ghcr.io/tokitoai/tokito-ai:$RELEASE_TAG" ]]
+      - name: Seed, back up, restore, and probe isolated state
+        run: |
+          set -euo pipefail
+          cd /opt/tokito-staging
+          run_suffix="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          backup_volume="tokito-staging-recovery-backup-$run_suffix"
+          restore_volume="tokito-staging-recovery-data-$run_suffix"
+          restored_container="tokito-staging-recovery-$run_suffix"
+          image="ghcr.io/tokitoai/tokito-ai:${{ inputs.release_tag }}"
+          now_ms() {
+            python3 -c 'import time; print(time.monotonic_ns() // 1000000)'
+          }
+          cleanup() {
+            docker rm -f "$restored_container" >/dev/null 2>&1 || true
+            docker volume rm -f "$restore_volume" "$backup_volume" >/dev/null 2>&1 || true
+            rm -f smoke-state.json
+            docker compose up -d --no-deps ai >/dev/null
+            for i in $(seq 1 30); do
+              curl -fsS http://127.0.0.1:18081/v1/dsvire/health >/dev/null 2>&1 && break
+              sleep 1
+            done
+          }
+          trap cleanup EXIT
+          set -a
+          source .env
+          set +a
+          python3 "$GITHUB_WORKSPACE/deploy/staging/smoke.py" initial
+          docker compose stop -t 30 ai >/dev/null
+          docker volume create "$backup_volume" >/dev/null
+          docker volume create "$restore_volume" >/dev/null
+
+          started=$(now_ms)
+          create_output=$(docker run --rm --user 0:0 \
+            -v tokito-staging_ai-data:/data -v "$backup_volume":/backup \
+            --entrypoint tokito-ai-backup "$image" \
+            create /data /backup/staging.tar.gz)
+          create_ms=$(($(now_ms) - started))
+          files=$(sed -n 's/^verified \([0-9][0-9]*\) files.*/\1/p' <<< "$create_output")
+          [[ "$files" =~ ^[1-9][0-9]*$ ]]
+
+          started=$(now_ms)
+          docker run --rm --user 0:0 -v "$backup_volume":/backup:ro \
+            --entrypoint tokito-ai-backup "$image" verify /backup/staging.tar.gz >/dev/null
+          verify_ms=$(($(now_ms) - started))
+
+          started=$(now_ms)
+          docker run --rm --user 0:0 \
+            -v "$backup_volume":/backup:ro -v "$restore_volume":/restore \
+            --entrypoint tokito-ai-backup "$image" \
+            restore /backup/staging.tar.gz /restore/data >/dev/null
+          docker run --rm --user 0:0 -v "$restore_volume":/restore \
+            --entrypoint chown "$image" -R 10001:10001 /restore/data
+          restore_ms=$(($(now_ms) - started))
+
+          started=$(now_ms)
+          docker compose run --no-deps -d --name "$restored_container" \
+            -p 127.0.0.1:18082:8080 \
+            -e TOKITO_AI_DATA_DIR=/restore/data -v "$restore_volume":/restore ai >/dev/null
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:18082/v1/dsvire/health >/dev/null 2>&1 && break
+            sleep 1
+          done
+          restored_health=$(curl -fsS http://127.0.0.1:18082/v1/dsvire/health)
+          [[ "$restored_health" == *'"ready":true'* ]]
+          [[ "$restored_health" == *'"worker_ready":true'* ]]
+          boot_ms=$(($(now_ms) - started))
+
+          started=$(now_ms)
+          TOKITO_STAGING_BASE_URL=http://127.0.0.1:18082 \
+            python3 "$GITHUB_WORKSPACE/deploy/staging/smoke.py" reconcile
+          probe_ms=$(($(now_ms) - started))
+
+          docker rm -f "$restored_container" >/dev/null
+          docker volume rm -f "$restore_volume" "$backup_volume" >/dev/null
+          restored_container=''
+          restore_volume=''
+          backup_volume=''
+          docker compose up -d --no-deps ai >/dev/null
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:18081/v1/dsvire/health >/dev/null 2>&1 && break
+            sleep 1
+          done
+          original_health=$(curl -fsS http://127.0.0.1:18081/v1/dsvire/health)
+          [[ "$original_health" == *'"active_jobs":0'* ]]
+          [[ "$original_health" == *'"worker_has_error":false'* ]]
+          python3 "$GITHUB_WORKSPACE/deploy/staging/recovery_evidence.py" \
+            "$GITHUB_WORKSPACE/staging-recovery-evidence.json" "$files" \
+            "$create_ms" "$verify_ms" "$restore_ms" "$boot_ms" "$probe_ms"
+          trap - EXIT
+      - name: Publish aggregate source-free evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: dsvire-staging-recovery-${{ github.sha }}
+          path: staging-recovery-evidence.json
+          if-no-files-found: error
+          retention-days: 90

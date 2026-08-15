@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily Tokito Cloud recovery point
+
+[Timer]
+OnCalendar=*-*-* 02:17:00 UTC
+RandomizedDelaySec=20m
+Persistent=true
+AccuracySec=1m
+Unit=tokito-cloud-backup.service
+
+[Install]
+WantedBy=timers.target

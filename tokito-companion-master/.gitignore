@@ -1,0 +1,33 @@
+/target/
+**/*.rs.bk
+*.pdb
+
+.env
+.env.*
+!.env.example
+*.log
+
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Generated UniFFI bindings (CI / scripts/generate-bindings.sh / build-android-ffi.sh)
+bindings/
+apps/mobile/modules/tokito-companion-ffi/android/src/main/jniLibs/
+apps/mobile/modules/tokito-companion-ffi/android/src/main/java/uniffi/
+apps/mobile/modules/tokito-companion-ffi/android/build/
+
+# React Native / Node
+apps/mobile/node_modules/
+apps/mobile/ios/
+apps/mobile/android/
+apps/mobile/*.jsbundle
+apps/mobile/coverage/
+apps/mobile/.expo/
+apps/mobile/dist/
+*.apk
+
+# UniFFI generated (regenerated in CI / M1)
+crates/ffi/generated/
+*.uniffi.rs

@@ -1,0 +1,111 @@
+[package]
+name = "tokito-native"
+version = "0.0.11"
+edition = "2021"
+rust-version = "1.88"
+description = "Tokito desktop studio (egui)"
+license = "MIT"
+readme = "../README.md"
+repository = "https://github.com/TokitoAI/tokito"
+homepage = "https://github.com/TokitoAI/tokito"
+default-run = "tokito-native"
+# No build.rs here — runtime symbols come from tokito-catalog's hosted
+# REST/MCP clients plus an ephemeral RemoteSymbolStore cache.
+
+[lints.rust]
+dead_code = "allow"
+# egui Stroke/rounding APIs take f32; unsuffixed literals fall back via f64→f32
+# and trip this future-compat lint under clippy -D warnings.
+float_literal_f32_fallback = "allow"
+
+[lints.clippy]
+too_many_arguments = "allow"
+type_complexity = "allow"
+collapsible_if = "allow"
+needless_borrow = "allow"
+needless_borrows_for_generic_args = "allow"
+
+[lib]
+name = "tokito_native"
+path = "src/lib.rs"
+
+[dependencies]
+anyhow = "1"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+eframe = "0.29"
+egui = "0.29"
+egui_extras = "0.29"
+egui_dock = "0.14"
+egui-phosphor = { version = "0.7", default-features = false, features = ["regular"] }
+# PNG decode for the Google sign-in mark (native/assets/google-g.png) — same
+# version+features as tokito_ui's dep so it dedups to one build.
+image = { version = "0.25", default-features = false, features = ["png"] }
+# tokito_ui — shared egui component library (github.com/TokitoAI/ui).
+# Pinned by full SHA so an upstream master rewrite (the repo has been force-
+# rewritten once already, see commit 52b59b8) doesn't silently ship into a
+# fresh build. Bump together with a code review of the upstream diff.
+tokito_ui = { git = "https://github.com/TokitoAI/ui", rev = "523b2673b1ad35567dbd528c6d12d1842733852e" }
+
+# tokito-catalog — hosted MCP symbol catalog client behind the CatalogGrounding
+# trait. Owns the hosted-symbol DTO conversion used by canvas rendering and
+# the agent.
+tokito-catalog = { git = "https://github.com/TokitoAI/tokito-catalog", tag = "v0.1.4" }
+tokito-schematic-core = { git = "https://github.com/TokitoAI/tokito-schematic-core", tag = "v0.4.2" }
+
+uuid = { version = "1", features = ["v4", "v5", "serde"] }
+walkdir = "2"
+
+tokito = { path = ".." }
+serde_json = "1"
+thiserror = "2"
+sqlx = { version = "0.8", features = ["runtime-tokio", "postgres", "uuid", "chrono", "json", "migrate"] }
+bcrypt = "0.15"
+dirs = "6"
+glam = "0.29"
+rfd = "0.15"
+open = "5"
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+dark-light = "2"
+
+[[bin]]
+name = "tokito-native"
+path = "src/main.rs"
+
+[[bin]]
+name = "tokito-symbol-import"
+path = "src/bin/symbol_import.rs"
+
+# ----------------------------------------------------------------------------
+# Packaging metadata
+# ----------------------------------------------------------------------------
+#
+# Read by `cargo deb` (Debian / Ubuntu .deb). Windows packaging is owned by
+# `packaging/windows/tokito.nsi` and `.github/workflows/release.yml`.
+
+[package.metadata.deb]
+name             = "tokito"
+maintainer       = "Joel Libni <kakarot.joel@gmail.com>"
+copyright        = "2026, TokitoAI"
+license-file     = ["../LICENSE", "0"]
+extended-description = """\
+AI-assisted desktop schematic studio. Describe a board; \
+AI drafts; you refine."""
+depends          = "libgtk-3-0, libx11-6, libxcb-render0, libxcb-shape0, libxcb-xfixes0, libxkbcommon0, libwayland-client0"
+section          = "electronics"
+priority         = "optional"
+assets = [
+  ["target/release/tokito-native",                                "usr/bin/tokito",                                              "755"],
+  ["../packaging/linux/tokito.desktop",                           "usr/share/applications/tokito.desktop",                       "644"],
+  ["../assets/icons/hicolor/16x16/apps/tokito.png",               "usr/share/icons/hicolor/16x16/apps/tokito.png",               "644"],
+  ["../assets/icons/hicolor/24x24/apps/tokito.png",               "usr/share/icons/hicolor/24x24/apps/tokito.png",               "644"],
+  ["../assets/icons/hicolor/32x32/apps/tokito.png",               "usr/share/icons/hicolor/32x32/apps/tokito.png",               "644"],
+  ["../assets/icons/hicolor/48x48/apps/tokito.png",               "usr/share/icons/hicolor/48x48/apps/tokito.png",               "644"],
+  ["../assets/icons/hicolor/64x64/apps/tokito.png",               "usr/share/icons/hicolor/64x64/apps/tokito.png",               "644"],
+  ["../assets/icons/hicolor/128x128/apps/tokito.png",             "usr/share/icons/hicolor/128x128/apps/tokito.png",             "644"],
+  ["../assets/icons/hicolor/256x256/apps/tokito.png",             "usr/share/icons/hicolor/256x256/apps/tokito.png",             "644"],
+  ["../assets/icons/hicolor/512x512/apps/tokito.png",             "usr/share/icons/hicolor/512x512/apps/tokito.png",             "644"],
+]

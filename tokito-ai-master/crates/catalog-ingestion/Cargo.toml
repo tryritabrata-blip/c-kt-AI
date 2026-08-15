@@ -1,0 +1,28 @@
+[package]
+name = "tokito-ai-catalog-ingestion"
+description = "Authenticated ingestion and publication of generated symbol revisions."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+repository.workspace = true
+
+[dependencies]
+axum = "0.7"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
+hex = "0.4"
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+tokio = { version = "1", features = ["rt", "macros"] }
+tokito-ai-auth = { path = "../auth" }
+# Pipeline schemas + the deterministic compiler. Pinned to the same revision as
+# the extractor so both stages agree on compiler and layout-policy versions —
+# those strings are part of the published provenance and the idempotency key.
+tokito-catalog = { git = "https://github.com/TokitoAI/tokito-catalog", rev = "17e3ad7892755d9dba29bc46f68e41e9c626e0cc" }
+tracing = "0.1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

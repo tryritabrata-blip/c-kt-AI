@@ -1,0 +1,13 @@
+{
+  "schema_version": "tokito.production-dsvire-canary-manifest.v1",
+  "registry": {
+    "repository": "TokitoAI/tokito-dsvire",
+    "commit": "c386d1ff24ce6c0171e9b5e09a6444712e58842a",
+    "sha256": "9399529864bc9af3d4ef2507b507b84eafd9a5ab71b15c21d90edb0145b1600e"
+  },
+  "cases": [
+    {"id":"ti-tps5430-rev-l-2026-04","registry_document_id":"ti-tps5430-rev-l-2026-04","manufacturer":"Texas Instruments","mpn":"TPS5430DDAR","package":"SO-PowerPAD-8","category":"voltage_regulator","split":"development","previously_consumed":true,"url":"https://www.ti.com/lit/ds/symlink/tps5430.pdf","sha256":"88c98e6e51851285fbbfc17837d002b29af7cd3fe30442fa7e4612c5179985da"},
+    {"id":"microchip-mcp3008-ds20001295e-2022-10","registry_document_id":"microchip-mcp3008-ds20001295e-2022-10","manufacturer":"Microchip Technology","mpn":"MCP3008-I/SL","package":"SOIC-16","category":"analog_to_digital_converter","split":"development","previously_consumed":true,"url":"https://ww1.microchip.com/downloads/aemDocuments/documents/MSLD/ProductDocuments/DataSheets/MCP3004-MCP3008-Data-Sheet-DS20001295.pdf","sha256":"26a503d76279cc10e40cfc36e80bb87fd33d0de80093d1bdcc4dc29435b10f72"},
+    {"id":"diodes-ap2112-ds39724-rev2-2-2017-06","registry_document_id":"diodes-ap2112-ds39724-rev2-2-2017-06","manufacturer":"Diodes Incorporated","mpn":"AP2112K-3.3TRG1","package":"SOT25","category":"voltage_regulator","split":"development","previously_consumed":true,"url":"https://www.diodes.com/assets/Datasheets/AP2112.pdf","sha256":"ef8d376f2ec356e29172eb9e053819a0ebdcc576dba7fc9ab0505c568427920f"}
+  ]
+}

@@ -1,0 +1,14 @@
+apiVersion: 1
+prune: true
+datasources:
+  - name: Tokito Prometheus
+    uid: tokito-prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      httpMethod: POST
+      timeInterval: 15s
+      prometheusType: Prometheus

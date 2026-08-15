@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use tokito-dsvire / DS-ViRe, please cite this repository."
+title: "tokito-dsvire: Datasheet Visual Retrieval"
+authors:
+  - name: "TokitoAI contributors"
+type: software
+license: Apache-2.0
+repository-code: "https://github.com/TokitoAI/tokito-dsvire"
+url: "https://github.com/TokitoAI/tokito-dsvire"
+abstract: >-
+  Figure-level, vision-first retrieval over semiconductor datasheets
+  (pinouts, package drawings, timing graphs, reference circuits), with
+  layout-gated indexing and an open benchmark design.
+keywords:
+  - document retrieval
+  - multimodal retrieval
+  - electronics datasheets
+  - EDA
+  - visual RAG
+  - DS-ViRe
+version: 0.1.0
+date-released: "2026-08-03"

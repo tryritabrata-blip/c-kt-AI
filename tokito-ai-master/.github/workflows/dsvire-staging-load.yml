@@ -1,0 +1,83 @@
+name: DS-ViRe staging saturation and restart gate
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Exact deployed tokito-ai release tag (vX.Y.Z)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tokito-ai-staging
+  cancel-in-progress: false
+
+jobs:
+  load:
+    environment: staging
+    runs-on: [self-hosted, linux, x64, tokito-vps]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - name: Validate deployed release and install gate assets
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
+          health=$(curl -fsS http://127.0.0.1:18081/v1/health)
+          [[ "$health" == *"\"version\":\"${RELEASE_TAG#v}\""* ]]
+          install -m 0600 deploy/staging/compose.yml /opt/tokito-staging/compose.yml
+          install -m 0644 deploy/staging/orchestration_fixture.py /opt/tokito-staging/orchestration_fixture.py
+      - name: Saturate, restart in flight, and reconcile
+        run: |
+          cd /opt/tokito-staging
+          cleanup() {
+            sed -i '/^TOKITO_STAGING_FIXTURE_DELAY_MS=/d' .env
+            docker compose up -d --no-deps --force-recreate orchestration-fixture
+            rm -f load-state.json
+          }
+          trap cleanup EXIT
+          sed -i '/^TOKITO_STAGING_FIXTURE_DELAY_MS=/d' .env
+          echo 'TOKITO_STAGING_FIXTURE_DELAY_MS=1000' >> .env
+          docker compose config --quiet
+          docker compose up -d --no-deps --force-recreate orchestration-fixture
+          for i in $(seq 1 30); do
+            docker compose exec -T orchestration-fixture python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=2)" && break
+            sleep 1
+          done
+          docker compose exec -T orchestration-fixture python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=2)"
+          set -a
+          source .env
+          set +a
+          TOKITO_STAGING_LOAD_EVIDENCE="$GITHUB_WORKSPACE/staging-load-evidence.json" python3 "$GITHUB_WORKSPACE/deploy/staging/load.py" prepare
+          docker compose restart ai
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:18081/v1/dsvire/health >/dev/null && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18081/v1/dsvire/health >/dev/null
+          TOKITO_STAGING_LOAD_EVIDENCE="$GITHUB_WORKSPACE/staging-load-evidence.json" python3 "$GITHUB_WORKSPACE/deploy/staging/load.py" reconcile
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          import os
+          with open(os.path.join(os.environ["GITHUB_WORKSPACE"], "staging-load-evidence.json"), encoding="utf-8") as handle:
+              evidence = json.load(handle)
+          print("### DS-ViRe staging saturation and restart gate")
+          print(f"- Synthetic tenants: {evidence['tenants']}; admitted: {evidence['admitted']}; quota-rejected: {evidence['quota_rejected']}")
+          print(f"- Restart recovery: {evidence['all_succeeded']}; idempotent replays: {evidence['idempotent_replays']}; cross-tenant reads denied: {evidence['cross_tenant_reads_denied']}")
+          print(f"- Completion p95: {evidence['completion_latency_seconds']['p95']}s; wall: {evidence['wall_seconds']}s; throughput: {evidence['throughput_admitted_jobs_per_second']} jobs/s")
+          print("- Scope: source-free synthetic orchestration only; not vendor/provider capacity or Technical Bible query SLO evidence")
+          PY
+      - name: Publish source-free evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: dsvire-staging-load-${{ github.sha }}
+          path: staging-load-evidence.json
+          if-no-files-found: error
+          retention-days: 90

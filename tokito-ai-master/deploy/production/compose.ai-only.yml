@@ -1,0 +1,112 @@
+# AI gateway only — for playground hosts where tokito-mcp already runs under
+# /opt/tokito-mcp on the shared external `tokito-edge` network.
+#
+#   docker network create tokito-edge   # once, if missing
+#   docker compose -f compose.ai-only.yml up -d
+#
+# Cloudflare Tunnel (or Caddy) on the same network should target http://ai:8080.
+
+name: tokito
+
+services:
+  dsvire:
+    image: ${TOKITO_DSVIRE_IMAGE:?set TOKITO_DSVIRE_IMAGE to an immutable GHCR release tag}
+    restart: unless-stopped
+    environment:
+      DSVIRE_DATA_DIR: /data/dsvire
+      DSVIRE_SERVICE_TOKEN: ${TOKITO_DSVIRE_SERVICE_TOKEN:?set TOKITO_DSVIRE_SERVICE_TOKEN}
+    volumes:
+      - dsvire-data:/data/dsvire
+    expose:
+      - "8081"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - tokito-edge
+
+  ai:
+    image: ${TOKITO_AI_IMAGE:?set TOKITO_AI_IMAGE to an immutable GHCR release tag}
+    restart: unless-stopped
+    environment:
+      TOKITO_AI_ADDR: 0.0.0.0:8080
+      TOKITO_AI_UPSTREAM_API_KEY: ${TOKITO_AI_UPSTREAM_API_KEY:?set TOKITO_AI_UPSTREAM_API_KEY}
+      TOKITO_AI_UPSTREAM_BASE_URL: ${TOKITO_AI_UPSTREAM_BASE_URL:-https://api.x.ai/v1}
+      TOKITO_AI_UPSTREAM_PROVIDER: ${TOKITO_AI_UPSTREAM_PROVIDER:-}
+      TOKITO_AI_GATEWAY_API_KEY: ${TOKITO_AI_GATEWAY_API_KEY:-}
+      TOKITO_AI_CORS_ORIGINS: ${TOKITO_AI_CORS_ORIGINS:-}
+      TOKITO_AI_CONNECT_TIMEOUT_SECS: ${TOKITO_AI_CONNECT_TIMEOUT_SECS:-}
+      TOKITO_AI_READ_TIMEOUT_SECS: ${TOKITO_AI_READ_TIMEOUT_SECS:-}
+      TOKITO_AI_DSVIRE_WORKER_ENABLED: ${TOKITO_AI_DSVIRE_WORKER_ENABLED:-true}
+      TOKITO_AI_EXTRACTOR_API_KEY: ${TOKITO_AI_EXTRACTOR_API_KEY:-}
+      TOKITO_DSVIRE_CROP_ROOT: ${TOKITO_DSVIRE_CROP_ROOT:-/data/dsvire/packs}
+      TOKITO_AI_DATA_DIR: /data
+      TOKITO_AI_JWT_SECRET: ${TOKITO_AI_JWT_SECRET:-}
+      TOKITO_AI_MAILGUN_API_KEY: ${TOKITO_AI_MAILGUN_API_KEY:-}
+      TOKITO_AI_MAILGUN_DOMAIN: ${TOKITO_AI_MAILGUN_DOMAIN:-}
+      TOKITO_AI_MAILGUN_BASE_URL: ${TOKITO_AI_MAILGUN_BASE_URL:-}
+      TOKITO_AI_EMAIL_FROM: ${TOKITO_AI_EMAIL_FROM:-}
+      TOKITO_AI_PUBLIC_BASE_URL: ${TOKITO_AI_PUBLIC_BASE_URL:-}
+      TOKITO_AI_GOOGLE_CLIENT_ID: ${TOKITO_AI_GOOGLE_CLIENT_ID:-}
+      TOKITO_AI_GOOGLE_CLIENT_SECRET: ${TOKITO_AI_GOOGLE_CLIENT_SECRET:-}
+      TOKITO_AI_GITHUB_CLIENT_ID: ${TOKITO_AI_GITHUB_CLIENT_ID:-}
+      TOKITO_AI_GITHUB_CLIENT_SECRET: ${TOKITO_AI_GITHUB_CLIENT_SECRET:-}
+      TOKITO_AI_REQUIRE_AUTH: ${TOKITO_AI_REQUIRE_AUTH:-true}
+      TOKITO_AI_FREE_MODELS: ${TOKITO_AI_FREE_MODELS:-}
+      TOKITO_AI_PRO_MODELS: ${TOKITO_AI_PRO_MODELS:-}
+      TOKITO_AI_FREE_MONTHLY_TOKENS: ${TOKITO_AI_FREE_MONTHLY_TOKENS:-}
+      TOKITO_AI_PRO_MONTHLY_TOKENS: ${TOKITO_AI_PRO_MONTHLY_TOKENS:-}
+      TOKITO_AI_FREE_REQUESTS_PER_WINDOW: ${TOKITO_AI_FREE_REQUESTS_PER_WINDOW:-30}
+      TOKITO_AI_PRO_REQUESTS_PER_WINDOW: ${TOKITO_AI_PRO_REQUESTS_PER_WINDOW:-120}
+      TOKITO_AI_REQUEST_WINDOW_SECONDS: ${TOKITO_AI_REQUEST_WINDOW_SECONDS:-60}
+      TOKITO_AI_RAZORPAY_KEY_ID: ${TOKITO_AI_RAZORPAY_KEY_ID:-}
+      TOKITO_AI_RAZORPAY_KEY_SECRET: ${TOKITO_AI_RAZORPAY_KEY_SECRET:-}
+      TOKITO_AI_RAZORPAY_PLAN_ID: ${TOKITO_AI_RAZORPAY_PLAN_ID:-}
+      TOKITO_AI_RAZORPAY_WEBHOOK_SECRET: ${TOKITO_AI_RAZORPAY_WEBHOOK_SECRET:-}
+      TOKITO_AI_RAZORPAY_BASE_URL: ${TOKITO_AI_RAZORPAY_BASE_URL:-}
+      TOKITO_AI_DSVIRE_URL: http://dsvire:8081
+      TOKITO_AI_DSVIRE_SERVICE_TOKEN: ${TOKITO_DSVIRE_SERVICE_TOKEN:?set TOKITO_DSVIRE_SERVICE_TOKEN}
+      TOKITO_AI_DSVIRE_MAX_UPLOAD_BYTES: ${TOKITO_AI_DSVIRE_MAX_UPLOAD_BYTES:-26214400}
+      TOKITO_AI_DSVIRE_MAX_ACTIVE_JOBS: ${TOKITO_AI_DSVIRE_MAX_ACTIVE_JOBS:-5}
+      TOKITO_AI_DSVIRE_MAX_RETAINED_BYTES: ${TOKITO_AI_DSVIRE_MAX_RETAINED_BYTES:-262144000}
+      TOKITO_AI_DSVIRE_ORPHAN_GRACE_SECONDS: ${TOKITO_AI_DSVIRE_ORPHAN_GRACE_SECONDS:-86400}
+      TOKITO_AI_DSVIRE_WORKERS: ${TOKITO_AI_DSVIRE_WORKERS:-2}
+      TOKITO_AI_DSVIRE_LEASE_SECONDS: ${TOKITO_AI_DSVIRE_LEASE_SECONDS:-120}
+      TOKITO_AI_DSVIRE_HEARTBEAT_SECONDS: ${TOKITO_AI_DSVIRE_HEARTBEAT_SECONDS:-10}
+      TOKITO_AI_DSVIRE_REQUEST_TIMEOUT_SECONDS: ${TOKITO_AI_DSVIRE_REQUEST_TIMEOUT_SECONDS:-300}
+      TOKITO_AI_DSVIRE_RETRY_BASE_SECONDS: ${TOKITO_AI_DSVIRE_RETRY_BASE_SECONDS:-5}
+      TOKITO_AI_DSVIRE_RETRY_MAX_SECONDS: ${TOKITO_AI_DSVIRE_RETRY_MAX_SECONDS:-300}
+      TOKITO_AI_DSVIRE_RETAIN_SOURCES: ${TOKITO_AI_DSVIRE_RETAIN_SOURCES:-false}
+      TOKITO_AI_DSVIRE_METRICS_TOKEN: ${TOKITO_AI_DSVIRE_METRICS_TOKEN:-}
+      RUST_LOG: ${RUST_LOG:-tokito_ai_api=info,tokito_ai_llm_gateway=info,tower_http=info}
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ai-data:/data
+      - dsvire-data:/data/dsvire:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      tokito-edge:
+        aliases:
+          - ai
+    depends_on:
+      dsvire:
+        condition: service_healthy
+
+networks:
+  tokito-edge:
+    external: true
+
+volumes:
+  ai-data:
+  dsvire-data:

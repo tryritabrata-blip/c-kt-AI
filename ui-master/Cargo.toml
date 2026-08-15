@@ -1,0 +1,27 @@
+[package]
+name = "tokito_ui"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.81"
+description = "A small, opinionated egui component library — the design layer for Tokito."
+license = "MIT"
+repository = "https://github.com/TokitoAI/ui"
+readme = "README.md"
+keywords = ["egui", "eframe", "gui", "components", "design-system"]
+categories = ["gui", "rendering::gui"]
+
+[dependencies]
+egui = "0.29"
+egui-phosphor = { version = "0.7", default-features = false, features = ["regular"] }
+egui_extras = "0.29"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[dev-dependencies]
+eframe = "0.29"
+
+[lints.clippy]
+too_many_arguments = "allow"
+
+[[example]]
+name = "gallery"
+path = "examples/gallery.rs"

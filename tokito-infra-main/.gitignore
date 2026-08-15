@@ -1,0 +1,6 @@
+.env
+*.env
+!*.env.example
+observability/deploy/vps/secrets/
+__pycache__/
+*.py[cod]

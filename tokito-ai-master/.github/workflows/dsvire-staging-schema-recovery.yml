@@ -1,0 +1,112 @@
+name: DS-ViRe staging schema-migration recovery drill
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tokito-ai-staging
+  cancel-in-progress: false
+
+jobs:
+  recovery:
+    environment: staging
+    runs-on: [self-hosted, linux, x64, tokito-vps]
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - name: Validate immutable release boundaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view v0.8.0 --repo "$GITHUB_REPOSITORY" >/dev/null
+          gh release view v0.9.4 --repo "$GITHUB_REPOSITORY" >/dev/null
+          [[ "$(docker inspect tokito-staging-ai-1 --format '{{.Config.Image}}')" == "ghcr.io/tokitoai/tokito-ai:v0.9.4" ]]
+      - name: Migrate restored v3 state and prove rollback safety
+        run: |
+          set -euo pipefail
+          cd /opt/tokito-staging
+          suffix="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          legacy_volume="tokito-schema-legacy-$suffix"
+          backup_volume="tokito-schema-backup-$suffix"
+          migrated_volume="tokito-schema-migrated-$suffix"
+          rollback_volume="tokito-schema-rollback-$suffix"
+          legacy_container="tokito-schema-legacy-$suffix"
+          migrated_container="tokito-schema-migrated-$suffix"
+          rollback_container="tokito-schema-rollback-$suffix"
+          state="schema-recovery-state-$suffix.json"
+          legacy_image="ghcr.io/tokitoai/tokito-ai:v0.8.0"
+          current_image="ghcr.io/tokitoai/tokito-ai:v0.9.4"
+          probe_image="ghcr.io/tokitoai/tokito-dsvire:v0.5.0"
+          now_ms() { python3 -c 'import time; print(time.monotonic_ns() // 1000000)'; }
+          cleanup() {
+            docker rm -f "$legacy_container" "$migrated_container" "$rollback_container" >/dev/null 2>&1 || true
+            docker volume rm -f "$legacy_volume" "$backup_volume" "$migrated_volume" "$rollback_volume" >/dev/null 2>&1 || true
+            rm -f "$state"
+          }
+          trap cleanup EXIT
+          set -a; source .env; set +a
+          for volume in "$legacy_volume" "$backup_volume" "$migrated_volume" "$rollback_volume"; do docker volume create "$volume" >/dev/null; done
+          docker run --rm --user 0:0 -v "$legacy_volume":/legacy --entrypoint chown "$legacy_image" -R 10001:10001 /legacy
+          TOKITO_AI_IMAGE="$legacy_image" docker compose run --no-deps -d --name "$legacy_container" \
+            -p 127.0.0.1:18083:8080 -e TOKITO_AI_DATA_DIR=/legacy -v "$legacy_volume":/legacy ai >/dev/null
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:18083/v1/dsvire/health >/dev/null 2>&1 && break; sleep 1; done
+          TOKITO_STAGING_BASE_URL=http://127.0.0.1:18083 TOKITO_STAGING_SMOKE_STATE="$PWD/$state" TOKITO_STAGING_SKIP_RATE_LIMIT=1 \
+            python3 "$GITHUB_WORKSPACE/deploy/staging/smoke.py" initial
+          docker rm -f "$legacy_container" >/dev/null; legacy_container=''
+          create_output=$(docker run --rm --user 0:0 -v "$legacy_volume":/data -v "$backup_volume":/backup \
+            --entrypoint tokito-ai-backup "$current_image" create /data /backup/legacy.tar.gz)
+          files=$(sed -n 's/^verified \([0-9][0-9]*\) files.*/\1/p' <<< "$create_output")
+          [[ "$files" =~ ^[1-9][0-9]*$ ]]
+          docker run --rm --user 0:0 -v "$backup_volume":/backup:ro --entrypoint tokito-ai-backup "$current_image" verify /backup/legacy.tar.gz >/dev/null
+
+          docker run --rm --user 0:0 -v "$backup_volume":/backup:ro -v "$migrated_volume":/restore \
+            --entrypoint tokito-ai-backup "$current_image" restore /backup/legacy.tar.gz /restore/data >/dev/null
+          docker run --rm --user 0:0 -v "$migrated_volume":/restore --entrypoint chown "$current_image" -R 10001:10001 /restore/data
+          started=$(now_ms)
+          docker compose run --no-deps -d --name "$migrated_container" -p 127.0.0.1:18084:8080 \
+            -e TOKITO_AI_DATA_DIR=/restore/data -v "$migrated_volume":/restore ai >/dev/null
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:18084/v1/dsvire/health >/dev/null 2>&1 && break; sleep 1; done
+          migrate_ms=$(($(now_ms) - started))
+          docker run --rm --user 0:0 -v "$migrated_volume":/restore:ro -v "$GITHUB_WORKSPACE/deploy/staging":/probe:ro \
+            --entrypoint python "$probe_image" /probe/schema_probe.py /restore/data/dsvire-jobs.sqlite3 4 present
+          started=$(now_ms)
+          TOKITO_STAGING_BASE_URL=http://127.0.0.1:18084 TOKITO_STAGING_SMOKE_STATE="$PWD/$state" TOKITO_STAGING_KEEP_STATE=1 \
+            python3 "$GITHUB_WORKSPACE/deploy/staging/smoke.py" reconcile
+          probe_ms=$(($(now_ms) - started))
+          docker rm -f "$migrated_container" >/dev/null; migrated_container=''
+
+          docker run --rm --user 0:0 -v "$backup_volume":/backup:ro -v "$rollback_volume":/restore \
+            --entrypoint tokito-ai-backup "$current_image" restore /backup/legacy.tar.gz /restore/data >/dev/null
+          docker run --rm --user 0:0 -v "$rollback_volume":/restore:ro -v "$GITHUB_WORKSPACE/deploy/staging":/probe:ro \
+            --entrypoint python "$probe_image" /probe/schema_probe.py /restore/data/dsvire-jobs.sqlite3 3 absent
+          docker run --rm --user 0:0 -v "$rollback_volume":/restore --entrypoint chown "$legacy_image" -R 10001:10001 /restore/data
+          started=$(now_ms)
+          TOKITO_AI_IMAGE="$legacy_image" docker compose run --no-deps -d --name "$rollback_container" \
+            -p 127.0.0.1:18085:8080 -e TOKITO_AI_DATA_DIR=/restore/data -v "$rollback_volume":/restore ai >/dev/null
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:18085/v1/dsvire/health >/dev/null 2>&1 && break; sleep 1; done
+          TOKITO_STAGING_BASE_URL=http://127.0.0.1:18085 TOKITO_STAGING_SMOKE_STATE="$PWD/$state" \
+            python3 "$GITHUB_WORKSPACE/deploy/staging/smoke.py" reconcile
+          rollback_ms=$(($(now_ms) - started))
+          docker rm -f "$rollback_container" >/dev/null; rollback_container=''
+          docker volume rm "$legacy_volume" "$backup_volume" "$migrated_volume" "$rollback_volume" >/dev/null
+          legacy_volume=''; backup_volume=''; migrated_volume=''; rollback_volume=''
+          rm -f "$state"
+          original_health=$(curl -fsS http://127.0.0.1:18081/v1/dsvire/health)
+          python3 -c 'import json,sys; h=json.loads(sys.argv[1]); assert h["ready"] and h["worker_ready"] and h["active_jobs"] == 0 and h["missing_referenced_blobs"] == 0 and not h["worker_has_error"]' "$original_health"
+          ! docker ps -a --format '{{.Names}}' | grep -q "tokito-schema-.*-$suffix"
+          ! docker volume ls --format '{{.Name}}' | grep -q "tokito-schema-.*-$suffix"
+          [[ ! -e "$state" ]]
+          python3 "$GITHUB_WORKSPACE/deploy/staging/schema_recovery_evidence.py" \
+            "$GITHUB_WORKSPACE/staging-schema-recovery-evidence.json" "$files" "$migrate_ms" "$probe_ms" "$rollback_ms"
+          trap - EXIT
+      - name: Publish aggregate source-free evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: dsvire-staging-schema-recovery-${{ github.sha }}
+          path: staging-schema-recovery-evidence.json
+          if-no-files-found: error
+          retention-days: 90

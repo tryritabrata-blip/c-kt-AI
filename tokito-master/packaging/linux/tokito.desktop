@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Tokito
+GenericName=Schematic Studio
+Comment=AI-assisted desktop schematic studio
+Exec=tokito
+Icon=tokito
+Terminal=false
+Categories=Development;Electronics;
+Keywords=schematic;eda;kicad;ai;pcb;
+StartupNotify=true

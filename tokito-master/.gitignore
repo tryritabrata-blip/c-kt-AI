@@ -1,0 +1,75 @@
+# Rust / Cargo
+/target
+/target-migration-fix/
+/tokito-migration-fix-build/
+**/target/
+*.rs.bk
+*.pdb
+
+# Build artifacts & installers
+/bin
+/dist/
+*.exe
+!scripts/
+*.dll
+*.so
+*.dylib
+*.app
+
+# Environment & secrets (never commit)
+.env
+.env.local
+.env.*.local
+# Track `.env.example`; ignore other `.env.*` overrides
+.env.*
+!.env.example
+
+# Logs & profiling
+*.log
+*.prof*
+__pycache__/
+*.py[cod]
+coverage/
+coverage.out
+*.profraw
+*.gcda
+*.gcno
+tarpaulin-report.html
+
+# IDE & editors
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.project
+.classpath
+.settings/
+
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Stray media (a WhatsApp video was accidentally committed twice via git add -A)
+WhatsApp*
+
+# SQLx (offline data dir if enabled later)
+.sqlx/
+
+web/node_modules/
+
+# Misc
+*.orig
+*.rej
+
+# Local tooling (Claude Code per-project state)
+.claude/
+
+# Local Codex/HyperFrames skill installs and generated marketing drafts
+.agents/
+skills-lock.json
+videos/
+
+# Scratch UI design mockup (not source)
+landing-mockup.html

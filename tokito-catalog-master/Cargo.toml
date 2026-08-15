@@ -1,0 +1,42 @@
+[package]
+name = "tokito-catalog"
+version = "0.1.4"
+edition = "2021"
+publish = false
+description = "Tokito symbol catalog: hosted MCP client and unified CatalogGrounding trait."
+repository = "https://github.com/TokitoAI/tokito-catalog"
+homepage = "https://github.com/TokitoAI/tokito-catalog"
+license = "MIT"
+
+[dependencies]
+# MCP streamable-HTTP client. Lean feature set: JSON request bodies plus
+# JSON/SSE response envelopes.
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["sync", "time", "macros", "rt", "rt-multi-thread", "net"] }
+url = "2"
+tracing = "0.1"
+# `CatalogGrounding` is consumed as `Arc<dyn CatalogGrounding>` in
+# `AppState`; the standard async-fn-in-trait sugar isn't dyn-compatible,
+# so we use `async_trait` for the trait surface. The crate adds one
+# small proc-macro dep — see `docs/MCP_CLIENT.md` §The two surfaces.
+async-trait = "0.1"
+
+# Bounded in-memory LRU for the ephemeral symbol cache (#149 Slice 3).
+lru = "0.18.2"
+
+thiserror = "2"
+
+# Pipeline wire types (`pipeline::`). `chrono` carries the RFC 3339 timestamps
+# in CONTRACTS.md; `clock` is deliberately off — nothing in this crate reads the
+# wall clock, and a compiler that did could not be byte-deterministic.
+chrono = { version = "0.4", default-features = false, features = ["std", "serde"] }
+# `PartId` normalization is NFC + lowercase + whitespace-collapse. Composing
+# before case-folding is what makes the natural key canonical, so the Unicode
+# tables are a correctness dependency, not a nicety.
+unicode-normalization = "0.1"
+
+[dev-dependencies]
+axum = "0.7"
+tokio = { version = "1", features = ["net", "rt-multi-thread", "macros", "time"] }

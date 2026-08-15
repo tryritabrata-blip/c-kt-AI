@@ -1,0 +1,42 @@
+# tokito-owned Caddy — serves tokito-mcp over the bare IP on :8443.
+# No ACME here: we present the box's existing IP cert explicitly, so Caddy never
+# needs :80/:443 (held by hana-chat). Renewing that cert is hana-chat's cron.
+
+{
+	# Don't auto-manage certs or redirect — we serve one explicit vhost.
+	auto_https off
+	# TLS SNI cannot carry an IP, so clients hitting the bare IP send no SNI.
+	# default_sni lets Caddy match this vhost (and present its cert) anyway.
+	default_sni {$VPS_PUBLIC_IP}
+}
+
+# {$VPS_PUBLIC_IP} and {$TOKITO_MCP_TLS_PORT} are injected from the box's .env
+# (git-ignored) into the Caddy container's environment — never hardcode them.
+# Port note: 8443 is avoided (supabase-kong claims it when that stack is up);
+# default is 9443.
+https://{$VPS_PUBLIC_IP}:{$TOKITO_MCP_TLS_PORT} {
+	encode zstd gzip
+
+	header {
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+	}
+
+	tls /etc/letsencrypt/live/{$VPS_PUBLIC_IP}/fullchain.pem /etc/letsencrypt/live/{$VPS_PUBLIC_IP}/privkey.pem
+
+	# --- Edge auth (deferred to board #14) ---------------------------------------
+	# Server has no auth. Optional interim bearer gate:
+	#   @unauthorized not header Authorization "Bearer {$TOKITO_MCP_BEARER}"
+	#   respond @unauthorized "unauthorized" 401
+	# -----------------------------------------------------------------------------
+
+	reverse_proxy tokito-mcp:8090 {
+		# The MCP server (/mcp) validates the Host header (DNS-rebinding guard) and
+		# only allows localhost/127.0.0.1 until allowed_hosts is plumbed (board #9).
+		# Rewrite upstream Host so proxied /mcp requests are accepted.
+		header_up Host localhost
+		health_uri /v1/health
+		health_interval 30s
+	}
+}

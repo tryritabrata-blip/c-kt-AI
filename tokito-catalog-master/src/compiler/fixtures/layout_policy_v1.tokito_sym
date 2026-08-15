@@ -1,0 +1,190 @@
+(tokito_symbol_lib
+	(version 20251024)
+	(generator "tokito_cache")
+	(symbol "LAYOUT-POLICY-V1"
+		(pin_names
+			(offset 0.508)
+		)
+		(property "Reference" "U"
+			(at -7.62 13.97 0)
+			(effects
+				(font (size 1.27 1.27))
+			)
+		)
+		(property "Value" "LAYOUT-POLICY-V1"
+			(at -7.62 -13.97 0)
+			(effects
+				(font (size 1.27 1.27))
+			)
+		)
+		(property "Footprint" ""
+			(at 0 0 0)
+			(hide yes)
+			(effects
+				(font (size 1.27 1.27))
+			)
+		)
+		(property "Datasheet" "https://example.invalid/tokito/layout-policy-v1.pdf"
+			(at 0 0 0)
+			(hide yes)
+			(effects
+				(font (size 1.27 1.27))
+			)
+		)
+		(property "Description" "Synthetic fixture exercising every branch of layout policy v1"
+			(at 0 0 0)
+			(hide yes)
+			(effects
+				(font (size 1.27 1.27))
+			)
+		)
+		(property "ki_keywords" "fixture layout determinism"
+			(at 0 0 0)
+			(hide yes)
+			(effects
+				(font (size 1.27 1.27))
+			)
+		)
+		(property "MPN" "LAYOUT-POLICY-V1"
+			(at 0 0 0)
+			(hide yes)
+			(effects
+				(font (size 1.27 1.27))
+			)
+		)
+		(property "Manufacturer" "Tokito Test Fixtures"
+			(at 0 0 0)
+			(hide yes)
+			(effects
+				(font (size 1.27 1.27))
+			)
+		)
+		(property "package" "TEST-19"
+			(at 0 0 0)
+			(hide yes)
+			(effects
+				(font (size 1.27 1.27))
+			)
+		)
+		(property "Tokito_Extractor" "tokito-ai.symbol-extractor@0.1.0"
+			(at 0 0 0)
+			(hide yes)
+			(effects
+				(font (size 1.27 1.27))
+			)
+		)
+		(property "Tokito_Extractor_Model" "claude-sonnet-4-6"
+			(at 0 0 0)
+			(hide yes)
+			(effects
+				(font (size 1.27 1.27))
+			)
+		)
+		(property "Tokito_Compiler" "tokito-catalog.compiler@0.1.0"
+			(at 0 0 0)
+			(hide yes)
+			(effects
+				(font (size 1.27 1.27))
+			)
+		)
+		(property "Tokito_Layout_Policy" "layout@0.1.1"
+			(at 0 0 0)
+			(hide yes)
+			(effects
+				(font (size 1.27 1.27))
+			)
+		)
+		(property "Tokito_Evidence_Datasheet" "tokito-fixture-layout-v1"
+			(at 0 0 0)
+			(hide yes)
+			(effects
+				(font (size 1.27 1.27))
+			)
+		)
+		(property "Tokito_Evidence_SHA256" "1f0e1d2c3b4a59687776859493a2b1c0dfeeddccbbaa99887766554433221100"
+			(at 0 0 0)
+			(hide yes)
+			(effects
+				(font (size 1.27 1.27))
+			)
+		)
+		(symbol "LAYOUT-POLICY-V1_0_1"
+			(rectangle
+				(start -7.62 10.16)
+				(end 7.62 -10.16)
+				(stroke (width 0.254) (type default))
+				(fill (type background)))
+			(polyline
+				(pts (xy -7.62 6.35) (xy 7.62 6.35))
+				(stroke (width 0.127) (type default))
+				(fill (type none)))
+			(polyline
+				(pts (xy -7.62 1.27) (xy 7.62 1.27))
+				(stroke (width 0.127) (type default))
+				(fill (type none)))
+			(polyline
+				(pts (xy -7.62 -3.81) (xy 7.62 -3.81))
+				(stroke (width 0.127) (type default))
+				(fill (type none)))
+		)
+		(symbol "LAYOUT-POLICY-V1_1_1"
+			(pin power_in line (at -2.54 12.7 270) (length 2.54)
+				(name "VDD" (effects (font (size 1.27 1.27))))
+				(number "1" (effects (font (size 1.27 1.27)))))
+			(pin power_in line (at 0 12.7 270) (length 2.54)
+				(name "VDDA" (effects (font (size 1.27 1.27))))
+				(number "2" (effects (font (size 1.27 1.27)))))
+			(pin no_connect line (at -2.54 -12.7 90) (length 2.54)
+				(name "NC" (effects (font (size 1.27 1.27))))
+				(number "5" (effects (font (size 1.27 1.27)))))
+			(pin power_in line (at 0 -12.7 90) (length 2.54)
+				(name "GND" (effects (font (size 1.27 1.27))))
+				(number "3" (effects (font (size 1.27 1.27)))))
+			(pin power_in line (at 2.54 -12.7 90) (length 2.54)
+				(name "VSSA" (effects (font (size 1.27 1.27))))
+				(number "4" (effects (font (size 1.27 1.27)))))
+			(pin input line (at -10.16 7.62 0) (length 2.54)
+				(name "EN" (effects (font (size 1.27 1.27))))
+				(number "6" (effects (font (size 1.27 1.27)))))
+			(pin input clock (at -10.16 5.08 0) (length 2.54)
+				(name "CLK" (effects (font (size 1.27 1.27))))
+				(number "7" (effects (font (size 1.27 1.27)))))
+			(pin input input_low (at -10.16 2.54 0) (length 2.54)
+				(name "RESET" (effects (font (size 1.27 1.27))))
+				(number "8" (effects (font (size 1.27 1.27)))))
+			(pin bidirectional line (at -10.16 0 0) (length 2.54)
+				(name "PA0" (effects (font (size 1.27 1.27))))
+				(number "11" (effects (font (size 1.27 1.27)))))
+			(pin bidirectional line (at -10.16 -2.54 0) (length 2.54)
+				(name "PA1" (effects (font (size 1.27 1.27))))
+				(number "12" (effects (font (size 1.27 1.27)))))
+			(pin bidirectional line (at -10.16 -5.08 0) (length 2.54)
+				(name "PA2" (effects (font (size 1.27 1.27))))
+				(number "13" (effects (font (size 1.27 1.27)))))
+			(pin bidirectional line (at -10.16 -7.62 0) (length 2.54)
+				(name "PA3" (effects (font (size 1.27 1.27))))
+				(number "14" (effects (font (size 1.27 1.27)))))
+			(pin passive line (at 10.16 7.62 180) (length 2.54)
+				(name "SENSE" (effects (font (size 1.27 1.27))))
+				(number "19" (effects (font (size 1.27 1.27)))))
+			(pin bidirectional line (at 10.16 5.08 180) (length 2.54)
+				(name "PB0" (effects (font (size 1.27 1.27))))
+				(number "15" (effects (font (size 1.27 1.27)))))
+			(pin bidirectional line (at 10.16 2.54 180) (length 2.54)
+				(name "PB1" (effects (font (size 1.27 1.27))))
+				(number "16" (effects (font (size 1.27 1.27)))))
+			(pin bidirectional line (at 10.16 0 180) (length 2.54)
+				(name "PB2" (effects (font (size 1.27 1.27))))
+				(number "17" (effects (font (size 1.27 1.27)))))
+			(pin bidirectional line (at 10.16 -2.54 180) (length 2.54)
+				(name "PB3" (effects (font (size 1.27 1.27))))
+				(number "18" (effects (font (size 1.27 1.27)))))
+			(pin output line (at 10.16 -5.08 180) (length 2.54)
+				(name "VOUT" (effects (font (size 1.27 1.27))))
+				(number "9" (effects (font (size 1.27 1.27)))))
+			(pin open_collector line (at 10.16 -7.62 180) (length 2.54)
+				(name "PGOOD" (effects (font (size 1.27 1.27))))
+				(number "10" (effects (font (size 1.27 1.27)))))
+		)
+	)
+)

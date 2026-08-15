@@ -1,0 +1,133 @@
+name: tokito-observability
+
+services:
+  prometheus:
+    image: ${PROMETHEUS_IMAGE:?set an immutable Prometheus tag}
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION_TIME:-15d}
+      - --storage.tsdb.retention.size=${PROMETHEUS_RETENTION_SIZE:-1GB}
+      - --web.listen-address=0.0.0.0:9090
+      - --web.enable-lifecycle
+      - --query.max-concurrency=4
+      - --query.timeout=30s
+    ports:
+      - 127.0.0.1:${PROMETHEUS_LOOPBACK_PORT:-19090}:9090
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/rules:/etc/prometheus/rules:ro
+      - ./secrets/metrics-token:/run/secrets/metrics-token:ro
+      - prometheus-data:/prometheus
+    healthcheck:
+      test: ["CMD", "promtool", "check", "ready", "--url=http://127.0.0.1:9090"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
+    networks: [tokito-edge]
+
+  grafana:
+    image: ${GRAFANA_IMAGE:?set an immutable Grafana tag}
+    restart: unless-stopped
+    environment:
+      GF_SERVER_HTTP_ADDR: 0.0.0.0
+      GF_SERVER_HTTP_PORT: 3000
+      GF_SECURITY_ADMIN_USER: tokito-operator
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana-admin-password
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_PLUGINS_PLUGIN_ADMIN_ENABLED: "false"
+      GF_LOG_MODE: console
+      GF_LOG_LEVEL: info
+    ports:
+      - 127.0.0.1:${GRAFANA_LOOPBACK_PORT:-13010}:3000
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/provisioned-dashboards:ro
+      - ./secrets/grafana-admin-password:/run/secrets/grafana-admin-password:ro
+      - grafana-data:/var/lib/grafana
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health | grep -q '\"database\": \"ok\"'"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,noexec,nosuid
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 384m
+    cpus: 0.75
+    pids_limit: 128
+    networks: [tokito-edge]
+    depends_on:
+      prometheus:
+        condition: service_healthy
+
+  node-exporter:
+    image: ${NODE_EXPORTER_IMAGE:?set an immutable node-exporter tag}
+    restart: unless-stopped
+    command:
+      - --collector.disable-defaults
+      - --collector.textfile
+      - --collector.textfile.directory=/var/lib/node_exporter/textfile
+      - --web.listen-address=0.0.0.0:9100
+    volumes:
+      - /opt/tokito-backups/metrics:/var/lib/node_exporter/textfile:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m,noexec,nosuid
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 64m
+    cpus: 0.25
+    pids_limit: 32
+    networks: [tokito-edge]
+
+  dsvire-query-canary:
+    image: ${TOKITO_DSVIRE_IMAGE:?set the exact production DS-ViRe image}
+    restart: unless-stopped
+    entrypoint: ["python", "/etc/tokito-query-canary/query_canary.py"]
+    environment:
+      DSVIRE_QUERY_URL: http://dsvire:8081/v1/query
+      CANARY_INTERVAL_SECONDS: ${DSVIRE_QUERY_CANARY_INTERVAL_SECONDS:-60}
+      CANARY_TIMEOUT_SECONDS: ${DSVIRE_QUERY_CANARY_TIMEOUT_SECONDS:-10}
+    volumes:
+      - ./query-canary:/etc/tokito-query-canary:ro
+      - ./secrets/dsvire-service-token:/run/secrets/dsvire-service-token:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9119/health', timeout=2)"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m,noexec,nosuid
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    cpus: 0.25
+    pids_limit: 32
+    networks: [tokito-edge]
+
+networks:
+  tokito-edge:
+    external: true
+
+volumes:
+  prometheus-data:
+  grafana-data:

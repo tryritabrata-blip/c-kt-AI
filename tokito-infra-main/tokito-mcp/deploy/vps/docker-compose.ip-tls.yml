@@ -1,0 +1,45 @@
+# Approach IP — serve tokito-mcp over the box's bare IP, no domain yet.
+#
+# Overlay that adds a tokito-OWNED Caddy on a dedicated public port (:8443) and
+# terminates TLS using the box's existing Let's Encrypt IP certificate
+# (live/<VPS_PUBLIC_IP>/), mounted read-only from hana-chat's shared dir. We do
+# NOT touch hana-chat's Caddy and we do NOT fight for :443.
+#
+# VPS_PUBLIC_IP comes from the box's .env (git-ignored) — never hardcode it here.
+# Endpoint the app points at:  https://<VPS_PUBLIC_IP>:8443/mcp  (and /v1/* REST)
+#
+# Run:
+#   docker compose -f docker-compose.yml -f docker-compose.ip-tls.yml up -d
+#
+# PREREQS / CAVEATS (see README.md §IP):
+#   * AWS security group must allow inbound TCP 8443.
+#   * The shared IP cert is currently EXPIRED and its auto-renew is broken — fix
+#     that first (board #18) or TLS will fail verification.
+#   * auto_https is off in caddy-ip/Caddyfile: Caddy serves the mounted cert and
+#     never tries ACME (which would need :80/:443, both held by hana-chat).
+services:
+  tokito-edge-caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    environment:
+      # Injected into the Caddyfile; set in the box's .env.
+      VPS_PUBLIC_IP: ${VPS_PUBLIC_IP:?Set VPS_PUBLIC_IP in .env}
+      TOKITO_MCP_TLS_PORT: ${TOKITO_MCP_TLS_PORT:-9443}
+    ports:
+      - "${TOKITO_MCP_TLS_PORT:-9443}:${TOKITO_MCP_TLS_PORT:-9443}"
+    volumes:
+      - ./caddy-ip/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Read-only reuse of the box's IP cert. Survives hana-chat deploys
+      # (shared/, not the release dir). Renewal remains hana-chat's cron.
+      - /opt/hana-chat/shared/letsencrypt:/etc/letsencrypt:ro
+      - tokito_caddy_data:/data
+      - tokito_caddy_config:/config
+    depends_on:
+      tokito-mcp:
+        condition: service_healthy
+    networks:
+      - tokito-edge
+
+volumes:
+  tokito_caddy_data:
+  tokito_caddy_config:

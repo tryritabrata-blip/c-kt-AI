@@ -1,0 +1,33 @@
+{
+  "schema_version": "tokito.symbol-spec.v1",
+  "manufacturer": "STMicroelectronics",
+  "mpn": "STM32H743VIT6",
+  "package": "LQFP100",
+  "reference_prefix": "U",
+  "pins": [
+    {
+      "number": "1",
+      "name": "PE2",
+      "electrical": "bidirectional",
+      "style": "line",
+      "group": "gpio_e",
+      "unit": 1,
+      "hidden": false,
+      "confidence": 0.98,
+      "evidence_region_ids": ["r_pinout_01", "r_pin_table_01"]
+    }
+  ],
+  "properties": {
+    "datasheet": "https://www.st.com/resource/en/datasheet/stm32h743vi.pdf",
+    "description": "High-performance MCU, Arm Cortex-M7, 480 MHz, 2 MB Flash",
+    "footprint": "",
+    "keywords": "mcu cortex-m7 stm32"
+  },
+  "provenance": {
+    "evidence_datasheet_id": "st-ds-h743-r09",
+    "evidence_content_sha256": "b2f1...c3",
+    "extractor_version": "tokito-ai.symbol-extractor@0.1.0",
+    "model": "claude-sonnet-4-6",
+    "extracted_at": "2026-08-08T07:12:00Z"
+  }
+}

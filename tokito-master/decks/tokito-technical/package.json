@@ -1,0 +1,12 @@
+{
+  "name": "tokito-technical-deck",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Behind the scenes of Tokito — technical PowerPoint",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "pptxgenjs": "^3.12.0"
+  }
+}

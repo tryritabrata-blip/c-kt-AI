@@ -1,0 +1,23 @@
+# Tokito platform — playground VPS reverse-proxy snippet
+#
+# Merge these host blocks into the existing Caddy config on the playground VPS,
+# then reload Caddy. Requires DNS A/AAAA records (or Cloudflare proxied records)
+# for tokito.dev, mcp.tokito.dev, and api.tokito.dev pointing at the VPS
+# public IP.
+
+# Apex serves the launching-soon landing page + waitlist from the ai service.
+tokito.dev {
+    reverse_proxy host.docker.internal:8080
+}
+
+www.tokito.dev {
+    redir https://tokito.dev{uri} permanent
+}
+
+mcp.tokito.dev {
+    reverse_proxy host.docker.internal:8090
+}
+
+api.tokito.dev {
+    reverse_proxy host.docker.internal:8080
+}

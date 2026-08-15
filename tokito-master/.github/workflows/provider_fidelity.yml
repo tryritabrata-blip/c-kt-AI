@@ -1,0 +1,45 @@
+name: provider-fidelity
+
+# docs/AI_ROADMAP.md §K — per-provider structured-output + typed-op
+# fidelity sweep. Burns API credits, so it runs on workflow_dispatch only.
+# Schedule a periodic run from the Actions UI when we want a freshness
+# snapshot for a release.
+
+on:
+  workflow_dispatch:
+    inputs:
+      providers:
+        description: 'Comma-separated provider keys to test (xai,openai,anthropic,gemini,kimi)'
+        required: false
+        default: 'xai,openai,anthropic,gemini,kimi'
+
+permissions:
+  contents: read
+
+jobs:
+  fidelity:
+    name: provider fidelity sweep
+    runs-on: [self-hosted, linux, x64, tokito-vps]
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: always
+      RUST_BACKTRACE: 1
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+      TOKITO_RUN_PROVIDER_FIDELITY: '1'
+      XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+      MOONSHOT_API_KEY: ${{ secrets.MOONSHOT_API_KEY }}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+
+      - name: Authorize private TokitoAI git deps
+        shell: bash
+        run: git config --global url."https://x-access-token:${{ secrets.VTRON_DEPS_TOKEN }}@github.com/TokitoAI/".insteadOf "https://github.com/TokitoAI/"
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        with:
+          shared-key: provider-fidelity
+      - name: Run fidelity test
+        run: cargo test --test integration -- provider_fidelity_sweep --nocapture

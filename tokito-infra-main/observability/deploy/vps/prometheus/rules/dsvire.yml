@@ -1,0 +1,80 @@
+groups:
+  - name: tokito-dsvire
+    interval: 15s
+    rules:
+      - alert: TokitoDsvireMetricsTargetDown
+        expr: up{job="tokito-cloud-dsvire"} == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: Tokito Cloud DS-ViRe metrics target is unavailable
+          runbook: observability/deploy/vps/README.md#alert-response
+      - alert: TokitoDsvireQueuedWithoutWorkers
+        expr: tokito_dsvire_jobs{status="queued"} > 0 and on() tokito_dsvire_worker_ready == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: DS-ViRe jobs are queued without a ready worker pool
+          runbook: observability/deploy/vps/README.md#alert-response
+      - alert: TokitoDsvireQueueAgeHigh
+        expr: tokito_dsvire_jobs{status="queued"} > 0 and on() tokito_dsvire_oldest_queued_age_seconds > 600
+        for: 10m
+        labels: {severity: critical}
+        annotations:
+          summary: Oldest DS-ViRe queued job has exceeded 10 minutes
+          runbook: observability/deploy/vps/README.md#alert-response
+      - alert: TokitoDsvireRetriesIncreasing
+        expr: increase(tokito_dsvire_worker_events_total{event="retries"}[15m]) > 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: DS-ViRe worker retries are increasing
+          runbook: observability/deploy/vps/README.md#alert-response
+      - alert: TokitoDsvireFailuresDetected
+        expr: increase(tokito_dsvire_worker_events_total{event="failed"}[15m]) > 0
+        labels: {severity: critical}
+        annotations:
+          summary: DS-ViRe worker recorded a failed terminal outcome
+          runbook: observability/deploy/vps/README.md#alert-response
+      - alert: TokitoDsvireWorkerError
+        expr: tokito_dsvire_worker_error == 1
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: DS-ViRe worker reports a current internal error
+          runbook: observability/deploy/vps/README.md#alert-response
+      - alert: TokitoCloudBackupAttemptFailed
+        expr: tokito_cloud_backup_last_attempt_success == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: Latest Tokito Cloud off-host backup attempt failed
+          runbook: observability/deploy/vps/README.md#alert-response
+      - alert: TokitoCloudOffsiteRecoveryPointStale
+        expr: time() - tokito_cloud_backup_last_offsite_success_timestamp_seconds > 86400
+        for: 15m
+        labels: {severity: critical}
+        annotations:
+          summary: Tokito Cloud has no verified off-host recovery point within its 24-hour RPO
+          runbook: observability/deploy/vps/README.md#alert-response
+      - alert: TokitoDsvireQueryCanaryDown
+        expr: up{job="tokito-dsvire-query-canary"} == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: DS-ViRe authenticated query canary is unavailable
+          runbook: observability/deploy/vps/README.md#alert-response
+      - alert: TokitoDsvireQueryCanaryFailing
+        expr: dsvire_query_canary_last_probe_success == 0
+        for: 3m
+        labels: {severity: critical}
+        annotations:
+          summary: DS-ViRe authenticated query response validation is failing
+          runbook: observability/deploy/vps/README.md#alert-response
+      - alert: TokitoDsvireQueryAvailabilitySloBurn
+        expr: (sum(increase(dsvire_query_canary_probes_total{outcome="success"}[1h])) / clamp_min(sum(increase(dsvire_query_canary_probes_total[1h])), 1) < 0.995) and (sum(increase(dsvire_query_canary_probes_total[1h])) >= 30)
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: DS-ViRe query availability is below the 99.5 percent objective
+          runbook: observability/deploy/vps/README.md#alert-response

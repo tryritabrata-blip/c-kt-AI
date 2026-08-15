@@ -1,0 +1,15 @@
+# Generated and hand-exported symbol libraries are always LF (matches the
+# generator output and KiCad's own files).
+*.tokito_sym text eol=lf
+*.kicad_sym text eol=lf
+*.kicad_sch text eol=lf
+
+# SQLx migration checksums are byte-sensitive, so keep shipped migrations
+# stable across Windows, macOS, and Linux checkouts.
+migrations/*.sql text eol=lf
+
+# Keep shell scripts runnable from Git Bash / WSL on Windows checkouts.
+*.sh text eol=lf
+
+# Freedesktop entries require LF; CRLF is rejected by desktop-file-validate.
+*.desktop text eol=lf

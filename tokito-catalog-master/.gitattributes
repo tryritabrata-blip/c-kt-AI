@@ -1,0 +1,14 @@
+# Symbol files are compared **byte for byte** by the compiler's determinism gate
+# (`compiler::tests::golden_tokito_sym_is_byte_identical`), so they must arrive
+# on disk identical on every platform.
+#
+# Why this is needed: GitHub's Windows runners set `core.autocrlf=true`, so
+# without this rule a Windows checkout rewrites the golden's LFs to CRLFs. The
+# compiler still emits LF, the byte comparison fails, and the failure looks like
+# a determinism regression when nothing about the compiler changed — exactly the
+# false alarm the gate must not produce.
+#
+# The gate is deliberately *not* relaxed to normalise line endings instead:
+# trailing-whitespace and EOL changes coming out of `symbol_format::writer` are
+# real drift that it should keep catching.
+*.tokito_sym text eol=lf

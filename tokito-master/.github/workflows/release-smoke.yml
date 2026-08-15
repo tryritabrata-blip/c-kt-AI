@@ -1,0 +1,135 @@
+name: release-smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Published release tag to verify (vMAJOR.MINOR.PATCH)"
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  RELEASE_TAG: ${{ inputs.tag }}
+
+concurrency:
+  group: release-smoke-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+
+      - name: Validate tag
+        shell: pwsh
+        run: |
+          if ($env:RELEASE_TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {
+            throw 'tag must be vMAJOR.MINOR.PATCH'
+          }
+
+      - name: Download published installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path artifacts | Out-Null
+          gh release download $env:RELEASE_TAG `
+            --repo $env:GITHUB_REPOSITORY `
+            --pattern "tokito-${env:RELEASE_TAG}-x86_64-setup.exe" `
+            --dir artifacts
+
+      - name: Install, verify, and uninstall
+        shell: pwsh
+        run: |
+          $version = $env:RELEASE_TAG -replace '^v', ''
+          & packaging\windows\verify-package.ps1 `
+            -Installer "artifacts\tokito-${env:RELEASE_TAG}-x86_64-setup.exe" `
+            -Version $version
+
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+
+      - name: Validate tag
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo 'tag must be vMAJOR.MINOR.PATCH' >&2
+            exit 2
+          }
+
+      - name: Download published packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir artifacts
+          gh release download "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern 'tokito_*_amd64.deb' \
+            --pattern 'Tokito-*-x86_64.AppImage' \
+            --dir artifacts
+
+      - name: Install Debian package and smoke both formats
+        run: |
+          set -euo pipefail
+          version="$RELEASE_TAG"
+          version="${version#v}"
+          deb="$PWD/artifacts/tokito_${version}-1_amd64.deb"
+          appimage="$PWD/artifacts/Tokito-v${version}-x86_64.AppImage"
+          package_root="$(mktemp -d)"
+          sudo apt-get update
+          sudo env DEBIAN_FRONTEND=noninteractive \
+            apt-get install -y --no-install-recommends desktop-file-utils "$deb"
+          trap 'sudo env DEBIAN_FRONTEND=noninteractive apt-get purge -y tokito >/dev/null 2>&1 || true; rm -rf -- "$package_root"' EXIT
+          test "$(dpkg-query -W -f='${Version}' tokito)" = "${version}-1"
+          packaging/linux/verify-package.sh "$deb" "$appimage" "$version"
+          dpkg-deb --extract "$deb" "$package_root"
+          installed_id="$(readelf -n /usr/bin/tokito | awk '/Build ID:/ { print $3; exit }')"
+          package_id="$(readelf -n "$package_root/usr/bin/tokito" | awk '/Build ID:/ { print $3; exit }')"
+          test -n "$installed_id" && test "$installed_id" = "$package_id"
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get purge -y tokito
+          rm -rf -- "$package_root"
+          trap - EXIT
+          test ! -e /usr/bin/tokito
+          test ! -e /usr/share/applications/tokito.desktop
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          fetch-depth: 0
+
+      - name: Validate tag
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo 'tag must be vMAJOR.MINOR.PATCH' >&2
+            exit 2
+          }
+          git rev-parse --verify "${RELEASE_TAG}^{commit}" >/dev/null
+
+      - name: Download published archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir artifacts
+          gh release download "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "tokito-${RELEASE_TAG}-macos-universal.tar.gz" \
+            --pattern "tokito-${RELEASE_TAG}-macos-universal.tar.gz.sha256" \
+            --dir artifacts
+          git show "${RELEASE_TAG}:native/Cargo.toml" > artifacts/Cargo.toml
+
+      - name: Verify universal archive
+        run: |
+          packaging/macos/verify-package.sh \
+            "$RELEASE_TAG" \
+            "artifacts/tokito-${RELEASE_TAG}-macos-universal.tar.gz" \
+            "artifacts/tokito-${RELEASE_TAG}-macos-universal.tar.gz.sha256" \
+            artifacts/Cargo.toml

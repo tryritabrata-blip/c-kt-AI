@@ -1,0 +1,224 @@
+name: ci
+
+on:
+  push:
+    branches: ["main", "master"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  INSTA_UPDATE: "no"
+  # Org repos are private; cargo must shell out to git so the
+  # x-access-token insteadOf rewrite (see "Authorize private TokitoAI
+  # git deps" steps) applies to the ui/catalog/schematic-core deps.
+  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+# `SCCACHE_GHA_ENABLED` + `RUSTC_WRAPPER=sccache` MUST stay per-job — the
+# `cargo-deny` job runs inside a Docker container that doesn't have sccache
+# installed, and a workflow-level wrapper makes its `cargo metadata` call
+# die on "No such file or directory: sccache". Per-job env (set on the
+# `test` and `coverage` jobs only) keeps sccache scoped to where it's
+# actually installed.
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ fromJSON(matrix.runs_on) }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      # Both platforms are pre-merge required checks. Windows costs hosted
+      # minutes, but discovering a desktop regression only after merge defeats
+      # branch protection and can leave the default branch unreleasable.
+      matrix:
+        include:
+          - os: ubuntu-latest
+            runs_on: '["self-hosted", "linux", "x64", "tokito-vps"]'
+          - os: windows-latest
+            runs_on: '["windows-latest"]'
+
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: "sccache"
+
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+
+      - name: Runner cleanup isolation regression
+        if: matrix.os == 'ubuntu-latest'
+        run: bash ops/actions-runner/test-post-job.sh
+
+      - name: Authorize private TokitoAI git deps
+        shell: bash
+        run: git config --global url."https://x-access-token:${{ secrets.VTRON_DEPS_TOKEN }}@github.com/TokitoAI/".insteadOf "https://github.com/TokitoAI/"
+
+      - name: Install native Linux dependencies
+        if: matrix.os == 'ubuntu-latest' && runner.name != 'playground-linux-x64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libgtk-3-dev \
+            libx11-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libxkbcommon-dev \
+            libwayland-dev
+
+      - uses: dtolnay/rust-toolchain@98e1b82157cd469e843cb7f524c1313b4ad9492c # 1.88
+        with:
+          components: rustfmt, clippy
+
+      - name: Set up sccache
+        uses: mozilla-actions/sccache-action@1583d6b38d7be47f593cb472781bbb21cab4321e # v0.0.10
+
+      # Windows leg only: it's GitHub-hosted/ephemeral, where restoring the
+      # cache is a genuine speedup. On the self-hosted VPS runner rust-cache is
+      # pure disk bloat (it extracts multi-GB caches into _work every run, which
+      # the cleanup-isolation setup wipes anyway) — the #305 disk-refusal fix.
+      - name: Cache cargo
+        if: matrix.os == 'windows-latest'
+        uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        with:
+          # Separate cache namespace from the release profile build.
+          prefix-key: ci
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@213ccc1a076163c093f914550b94feb90fab916d # v2
+        with:
+          tool: cargo-nextest
+
+      - name: Check lockfile and workspace
+        run: cargo check --workspace --locked
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: Tests (nextest)
+        run: cargo nextest run --workspace --locked --profile ci
+
+      - name: Editor regression fixtures
+        run: cargo nextest run -p tokito-native -E 'test(regression_fixtures)' --locked --profile ci
+
+      - name: DB integration tests
+        if: matrix.os == 'ubuntu-latest'
+        env:
+          TOKITO_RUN_DB_INTEGRATION: "1"
+        run: cargo test -p tokito --test integration --locked -- --test-threads=1
+
+      - name: Doctests
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo test --workspace --doc --locked
+
+      - name: Unix package verifier syntax
+        if: matrix.os == 'ubuntu-latest'
+        run: bash -n packaging/linux/verify-package.sh packaging/macos/verify-package.sh
+
+      - name: Windows package verifier syntax
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path packaging\windows\verify-package.ps1),
+            [ref]$tokens,
+            [ref]$errors
+          ) | Out-Null
+          if ($errors.Count -ne 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            throw 'Windows package verifier has parser errors'
+          }
+
+      - name: Release policy tests
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          python3 -m unittest \
+            scripts/test_promote_homebrew.py \
+            scripts/test_upload_release_assets.py
+
+  coverage:
+    name: coverage
+    runs-on: [self-hosted, linux, x64, tokito-vps]
+    timeout-minutes: 45
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: "sccache"
+    # pg-embed's PostgreSQL bootstrap flakes on Actions runners (same reason
+    # Windows is gated off `test`). The `test (ubuntu-latest)` job already
+    # exercises the DB integration tests; coverage leaves the gate unset so
+    # the suite can self-skip them.
+
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+
+      - name: Authorize private TokitoAI git deps
+        shell: bash
+        run: git config --global url."https://x-access-token:${{ secrets.VTRON_DEPS_TOKEN }}@github.com/TokitoAI/".insteadOf "https://github.com/TokitoAI/"
+
+      - name: Install native Linux dependencies
+        if: ${{ runner.name != 'playground-linux-x64' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libgtk-3-dev \
+            libx11-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libxkbcommon-dev \
+            libwayland-dev
+
+      - uses: dtolnay/rust-toolchain@98e1b82157cd469e843cb7f524c1313b4ad9492c # 1.88
+        with:
+          components: llvm-tools-preview
+
+      - name: Set up sccache
+        uses: mozilla-actions/sccache-action@1583d6b38d7be47f593cb472781bbb21cab4321e # v0.0.10
+
+      # No rust-cache: coverage runs only on the self-hosted VPS runner, where
+      # it's disk bloat rather than a speedup (#305).
+      - name: Install cargo-llvm-cov + nextest
+        uses: taiki-e/install-action@213ccc1a076163c093f914550b94feb90fab916d # v2
+        with:
+          tool: cargo-llvm-cov,cargo-nextest
+
+      - name: Generate coverage
+        run: cargo llvm-cov nextest --workspace --locked --codecov --output-path codecov.json
+
+      - name: Upload to Codecov
+        uses: codecov/codecov-action@75cd11691c0faa626561e295848008c8a7dddffe # v5.5.4
+        with:
+          files: codecov.json
+          fail_ci_if_error: false
+          token: ${{ secrets.CODECOV_TOKEN }}
+
+  deny:
+    name: cargo-deny
+    runs-on: [self-hosted, linux, x64, tokito-vps]
+    timeout-minutes: 15
+    # Runs on the host (not the cargo-deny Docker action): the container
+    # can't see the host's git credential rewrite for the private deps.
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - name: Authorize private TokitoAI git deps
+        shell: bash
+        run: git config --global url."https://x-access-token:${{ secrets.VTRON_DEPS_TOKEN }}@github.com/TokitoAI/".insteadOf "https://github.com/TokitoAI/"
+      - uses: dtolnay/rust-toolchain@98e1b82157cd469e843cb7f524c1313b4ad9492c # 1.88
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@213ccc1a076163c093f914550b94feb90fab916d # v2
+        with:
+          tool: cargo-deny
+      - name: cargo deny check
+        # Host CLI (unlike EmbarkStudios/cargo-deny-action) rejects --all-features.
+        run: cargo deny check

@@ -1,0 +1,220 @@
+rule_files:
+  - ../rules/dsvire.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: healthy-disabled-worker-with-empty-queue-does-not-alert
+    interval: 1m
+    input_series:
+      - series: 'up{job="tokito-cloud-dsvire"}'
+        values: '1x16'
+      - series: 'tokito_dsvire_jobs{status="queued"}'
+        values: '0x16'
+      - series: 'tokito_dsvire_worker_ready'
+        values: '0x16'
+      - series: 'tokito_dsvire_worker_error'
+        values: '0x16'
+      - series: 'tokito_dsvire_worker_events_total{event="retries"}'
+        values: '0x16'
+      - series: 'tokito_dsvire_worker_events_total{event="failed"}'
+        values: '0x16'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: TokitoDsvireMetricsTargetDown
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: TokitoDsvireQueuedWithoutWorkers
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: TokitoDsvireQueueAgeHigh
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: TokitoDsvireRetriesIncreasing
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: TokitoDsvireFailuresDetected
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: TokitoDsvireWorkerError
+        exp_alerts: []
+
+  - name: target-loss-pages-after-five-minutes
+    interval: 1m
+    input_series:
+      - series: 'up{job="tokito-cloud-dsvire"}'
+        values: '0x7'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: TokitoDsvireMetricsTargetDown
+        exp_alerts:
+          - exp_labels:
+              alertname: TokitoDsvireMetricsTargetDown
+              job: tokito-cloud-dsvire
+              severity: critical
+            exp_annotations:
+              summary: Tokito Cloud DS-ViRe metrics target is unavailable
+              runbook: observability/deploy/vps/README.md#alert-response
+
+  - name: queued-without-workers-pages-after-two-minutes
+    interval: 1m
+    input_series:
+      - series: 'tokito_dsvire_jobs{status="queued"}'
+        values: '1x4'
+      - series: 'tokito_dsvire_worker_ready'
+        values: '0x4'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: TokitoDsvireQueuedWithoutWorkers
+        exp_alerts:
+          - exp_labels:
+              alertname: TokitoDsvireQueuedWithoutWorkers
+              status: queued
+              severity: critical
+            exp_annotations:
+              summary: DS-ViRe jobs are queued without a ready worker pool
+              runbook: observability/deploy/vps/README.md#alert-response
+
+  - name: old-queue-pages-after-sustained-threshold
+    interval: 1m
+    input_series:
+      - series: 'tokito_dsvire_jobs{status="queued"}'
+        values: '1x12'
+      - series: 'tokito_dsvire_oldest_queued_age_seconds'
+        values: '601x12'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: TokitoDsvireQueueAgeHigh
+        exp_alerts:
+          - exp_labels:
+              alertname: TokitoDsvireQueueAgeHigh
+              status: queued
+              severity: critical
+            exp_annotations:
+              summary: Oldest DS-ViRe queued job has exceeded 10 minutes
+              runbook: observability/deploy/vps/README.md#alert-response
+
+  - name: retries-failures-and-worker-error-alert
+    interval: 1m
+    input_series:
+      - series: 'tokito_dsvire_worker_events_total{event="retries"}'
+        values: '0 0 1x7'
+      - series: 'tokito_dsvire_worker_events_total{event="failed"}'
+        values: '0 0 1x7'
+      - series: 'tokito_dsvire_worker_error'
+        values: '1x9'
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: TokitoDsvireRetriesIncreasing
+        exp_alerts:
+          - exp_labels:
+              alertname: TokitoDsvireRetriesIncreasing
+              event: retries
+              severity: warning
+            exp_annotations:
+              summary: DS-ViRe worker retries are increasing
+              runbook: observability/deploy/vps/README.md#alert-response
+      - eval_time: 3m
+        alertname: TokitoDsvireFailuresDetected
+        exp_alerts:
+          - exp_labels:
+              alertname: TokitoDsvireFailuresDetected
+              event: failed
+              severity: critical
+            exp_annotations:
+              summary: DS-ViRe worker recorded a failed terminal outcome
+              runbook: observability/deploy/vps/README.md#alert-response
+      - eval_time: 1m
+        alertname: TokitoDsvireWorkerError
+        exp_alerts:
+          - exp_labels:
+              alertname: TokitoDsvireWorkerError
+              severity: critical
+            exp_annotations:
+              summary: DS-ViRe worker reports a current internal error
+              runbook: observability/deploy/vps/README.md#alert-response
+
+  - name: backup-failure-and-stale-recovery-point-alert
+    interval: 1m
+    input_series:
+      - series: 'tokito_cloud_backup_last_attempt_success'
+        values: '0x1501'
+      - series: 'tokito_cloud_backup_last_offsite_success_timestamp_seconds'
+        values: '0x1501'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: TokitoCloudBackupAttemptFailed
+        exp_alerts:
+          - exp_labels:
+              alertname: TokitoCloudBackupAttemptFailed
+              severity: critical
+            exp_annotations:
+              summary: Latest Tokito Cloud off-host backup attempt failed
+              runbook: observability/deploy/vps/README.md#alert-response
+      - eval_time: 25h
+        alertname: TokitoCloudOffsiteRecoveryPointStale
+        exp_alerts:
+          - exp_labels:
+              alertname: TokitoCloudOffsiteRecoveryPointStale
+              severity: critical
+            exp_annotations:
+              summary: Tokito Cloud has no verified off-host recovery point within its 24-hour RPO
+              runbook: observability/deploy/vps/README.md#alert-response
+
+  - name: query-canary-target-and-semantic-failure-alert
+    interval: 1m
+    input_series:
+      - series: 'up{job="tokito-dsvire-query-canary"}'
+        values: '0x7'
+      - series: 'dsvire_query_canary_last_probe_success'
+        values: '0x7'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: TokitoDsvireQueryCanaryDown
+        exp_alerts:
+          - exp_labels:
+              alertname: TokitoDsvireQueryCanaryDown
+              job: tokito-dsvire-query-canary
+              severity: critical
+            exp_annotations:
+              summary: DS-ViRe authenticated query canary is unavailable
+              runbook: observability/deploy/vps/README.md#alert-response
+      - eval_time: 3m
+        alertname: TokitoDsvireQueryCanaryFailing
+        exp_alerts:
+          - exp_labels:
+              alertname: TokitoDsvireQueryCanaryFailing
+              severity: critical
+            exp_annotations:
+              summary: DS-ViRe authenticated query response validation is failing
+              runbook: observability/deploy/vps/README.md#alert-response
+
+  - name: query-canary-slo-burn-alert
+    interval: 5m
+    input_series:
+      - series: 'dsvire_query_canary_probes_total{outcome="success"}'
+        values: '0+2x20'
+      - series: 'dsvire_query_canary_probes_total{outcome="server"}'
+        values: '0+2x20'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: TokitoDsvireQueryAvailabilitySloBurn
+        exp_alerts:
+          - exp_labels:
+              alertname: TokitoDsvireQueryAvailabilitySloBurn
+              severity: warning
+            exp_annotations:
+              summary: DS-ViRe query availability is below the 99.5 percent objective
+              runbook: observability/deploy/vps/README.md#alert-response
+
+  - name: query-canary-slo-does-not-alert-during-warmup
+    interval: 5m
+    input_series:
+      - series: 'dsvire_query_canary_probes_total{outcome="success"}'
+        values: '0+1x6'
+      - series: 'dsvire_query_canary_probes_total{outcome="server"}'
+        values: '0+1x6'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: TokitoDsvireQueryAvailabilitySloBurn
+        exp_alerts: []

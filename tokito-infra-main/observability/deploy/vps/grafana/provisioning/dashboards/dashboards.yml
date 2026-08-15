@@ -1,0 +1,11 @@
+apiVersion: 1
+providers:
+  - name: Tokito production
+    orgId: 1
+    folder: Tokito Production
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/provisioned-dashboards

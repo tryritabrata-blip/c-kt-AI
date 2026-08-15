@@ -1,0 +1,102 @@
+name: deploy staging
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Immutable tokito-ai release tag (vX.Y.Z)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tokito-ai-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    environment: staging
+    runs-on: [self-hosted, linux, x64, tokito-vps]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - name: Validate immutable release
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
+      - name: Install isolated staging manifest
+        run: |
+          test -d /opt/tokito-staging
+          test -w /opt/tokito-staging
+          install -m 0600 deploy/staging/compose.yml /opt/tokito-staging/compose.yml
+          install -m 0644 deploy/staging/orchestration_fixture.py /opt/tokito-staging/orchestration_fixture.py
+          if [[ ! -f /opt/tokito-staging/.env ]]; then
+            umask 077
+            {
+              echo "TOKITO_AI_JWT_SECRET=$(openssl rand -hex 32)"
+              echo "TOKITO_DSVIRE_SERVICE_TOKEN=$(openssl rand -hex 32)"
+              echo "TOKITO_STAGING_FIXTURE_MODEL_KEY=$(openssl rand -hex 32)"
+              echo "TOKITO_DSVIRE_IMAGE=ghcr.io/tokitoai/tokito-dsvire:v0.5.0"
+            } > /opt/tokito-staging/.env
+          fi
+          if ! grep -q '^TOKITO_STAGING_FIXTURE_MODEL_KEY=' /opt/tokito-staging/.env; then
+            echo "TOKITO_STAGING_FIXTURE_MODEL_KEY=$(openssl rand -hex 32)" >> /opt/tokito-staging/.env
+          fi
+          cp /opt/tokito-staging/.env /opt/tokito-staging/.env.pre-deploy
+          sed -i '/^TOKITO_AI_IMAGE=/d' /opt/tokito-staging/.env
+          echo "TOKITO_AI_IMAGE=ghcr.io/tokitoai/tokito-ai:${{ inputs.release_tag }}" >> /opt/tokito-staging/.env
+      - name: Deploy and smoke exact image
+        run: |
+          cd /opt/tokito-staging
+          previous_image=$(grep '^TOKITO_AI_IMAGE=' .env.pre-deploy 2>/dev/null | cut -d= -f2- || true)
+          rollback() {
+            if [[ -n "$previous_image" ]]; then
+              cp .env.pre-deploy .env
+              previous_version=${previous_image##*:}
+              previous_version=${previous_version#v}
+              TOKITO_AI_IMAGE="$previous_image" docker compose up -d --no-deps --force-recreate ai
+              for i in $(seq 1 30); do
+                health=$(curl -fsS http://127.0.0.1:18081/v1/health 2>/dev/null || true)
+                [[ "$health" == *"\"version\":\"$previous_version\""* ]] && return
+                sleep 2
+              done
+              return 1
+            fi
+          }
+          trap rollback ERR
+          docker compose config --quiet
+          docker compose pull
+          docker compose up -d --remove-orphans
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:18081/v1/health >/dev/null && break
+            sleep 2
+          done
+          health=$(curl -fsS http://127.0.0.1:18081/v1/health)
+          expected_version=${{ inputs.release_tag }}
+          [[ "$health" == *"\"version\":\"${expected_version#v}\""* ]]
+          set -a
+          source .env
+          set +a
+          python3 "$GITHUB_WORKSPACE/deploy/staging/smoke.py" initial
+          docker compose restart ai
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:18081/v1/dsvire/health >/dev/null && break
+            sleep 2
+          done
+          python3 "$GITHUB_WORKSPACE/deploy/staging/smoke.py" reconcile
+          trap - ERR
+          image=$(docker inspect tokito-staging-ai-1 --format '{{.Config.Image}}')
+          digest=$(docker inspect tokito-staging-ai-1 --format '{{.Image}}')
+          {
+            echo "### Staging deployment"
+            echo "- Source: $GITHUB_SHA"
+            echo "- Release: ${{ inputs.release_tag }}"
+            echo "- Image: $image"
+            echo "- Digest: $digest"
+            echo "- Smoke: auth/rate-limit plus worker upload/publication/Companion/restart/idempotency passed"
+          } >> "$GITHUB_STEP_SUMMARY"

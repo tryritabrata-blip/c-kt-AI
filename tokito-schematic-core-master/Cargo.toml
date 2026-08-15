@@ -1,0 +1,17 @@
+[package]
+name = "tokito-schematic-core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Pure canonical schematic topology and geometry for Tokito."
+repository = "https://github.com/TokitoAI/tokito-schematic-core"
+homepage = "https://github.com/TokitoAI/tokito-schematic-core"
+license = "MIT"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+uuid = { version = "1", features = ["serde", "v4", "v5"] }
+
+[dev-dependencies]
+serde_json = "1"

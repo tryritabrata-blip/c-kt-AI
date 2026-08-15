@@ -1,0 +1,91 @@
+name: DS-ViRe bounded staging soak
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Exact deployed tokito-ai release tag (vX.Y.Z)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tokito-ai-staging
+  cancel-in-progress: false
+
+jobs:
+  soak:
+    environment: staging
+    runs-on: [self-hosted, linux, x64, tokito-vps]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+      - name: Validate release and install exact assets
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
+          health=$(curl -fsS http://127.0.0.1:18081/v1/health)
+          [[ "$health" == *"\"version\":\"${RELEASE_TAG#v}\""* ]]
+          install -m 0600 deploy/staging/compose.yml /opt/tokito-staging/compose.yml
+          install -m 0644 deploy/staging/orchestration_fixture.py /opt/tokito-staging/orchestration_fixture.py
+      - name: Run four restart rounds with resource sampling
+        run: |
+          cd /opt/tokito-staging
+          evidence_dir="$RUNNER_TEMP/dsvire-soak"
+          mkdir -m 0700 "$evidence_dir"
+          resources="$RUNNER_TEMP/dsvire-soak-resources.csv"
+          echo 'cpu_percent,memory_usage,pids' > "$resources"
+          cleanup() {
+            [[ -n "${sampler_pid:-}" ]] && kill "$sampler_pid" 2>/dev/null || true
+            sed -i '/^TOKITO_STAGING_FIXTURE_DELAY_MS=/d' .env
+            docker compose up -d --no-deps --force-recreate orchestration-fixture >/dev/null
+            rm -f load-state.json
+          }
+          trap cleanup EXIT
+          sed -i '/^TOKITO_STAGING_FIXTURE_DELAY_MS=/d' .env
+          echo 'TOKITO_STAGING_FIXTURE_DELAY_MS=250' >> .env
+          docker compose config --quiet
+          docker compose up -d --no-deps --force-recreate orchestration-fixture >/dev/null
+          for i in $(seq 1 30); do
+            docker compose exec -T orchestration-fixture python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=2)" >/dev/null 2>&1 && break
+            sleep 1
+          done
+          docker compose exec -T orchestration-fixture python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=2)" >/dev/null
+          (
+            while true; do
+              docker stats --no-stream --format '{{.CPUPerc}},{{.MemUsage}},{{.PIDs}}' tokito-staging-ai-1 >> "$resources" || true
+              sleep 2
+            done
+          ) &
+          sampler_pid=$!
+          set -a
+          source .env
+          set +a
+          for round in $(seq 1 4); do
+            export TOKITO_STAGING_LOAD_EVIDENCE="$evidence_dir/round-$round.json"
+            python3 "$GITHUB_WORKSPACE/deploy/staging/load.py" prepare
+            docker compose restart ai >/dev/null
+            for i in $(seq 1 30); do
+              curl -fsS http://127.0.0.1:18081/v1/dsvire/health >/dev/null 2>&1 && break
+              sleep 1
+            done
+            curl -fsS http://127.0.0.1:18081/v1/dsvire/health >/dev/null
+            python3 "$GITHUB_WORKSPACE/deploy/staging/load.py" reconcile
+          done
+          kill "$sampler_pid"
+          wait "$sampler_pid" 2>/dev/null || true
+          sampler_pid=''
+          python3 "$GITHUB_WORKSPACE/deploy/staging/soak.py" "$evidence_dir" "$resources" "$GITHUB_WORKSPACE/staging-soak-evidence.json"
+      - name: Publish aggregate source-free evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: dsvire-staging-soak-${{ github.sha }}
+          path: staging-soak-evidence.json
+          if-no-files-found: error
+          retention-days: 90

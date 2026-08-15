@@ -1,0 +1,153 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing immutable release tag to build (for example v0.4.1)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CI_IMAGE: tokito-ai:ci-${{ github.run_id }}-${{ github.run_attempt }}
+  CI_CONTAINER: tokito-ai-smoke-${{ github.run_id }}-${{ github.run_attempt }}
+
+jobs:
+  test:
+    name: test + docker smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref }}
+          fetch-depth: 0
+      - name: Validate dispatched release tag
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]
+          tag_commit=$(git rev-parse --verify "refs/tags/${RELEASE_TAG}^{commit}")
+          test "$(git rev-parse HEAD)" = "$tag_commit"
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace --locked
+      - name: Build image
+        run: docker build --pull -t "$CI_IMAGE" .
+      - name: Docker health smoke
+        run: |
+          docker run -d --name "$CI_CONTAINER" -p 127.0.0.1::8080 \
+            -e TOKITO_AI_UPSTREAM_API_KEY=ci-smoke-placeholder \
+            -e TOKITO_AI_DATA_DIR=/tmp/tokito-data \
+            -e TOKITO_AI_JWT_SECRET=ci-smoke-jwt-secret-at-least-32-bytes \
+            -e TOKITO_AI_REQUIRE_AUTH=true \
+            -e TOKITO_AI_DSVIRE_URL=http://127.0.0.1:9 \
+            -e TOKITO_AI_DSVIRE_SERVICE_TOKEN=ci-service-token \
+            -e TOKITO_AI_EXTRACTOR_API_KEY=ci-extractor-key \
+            -e TOKITO_DSVIRE_CROP_ROOT=/tmp \
+            "$CI_IMAGE"
+          port=$(docker port "$CI_CONTAINER" 8080/tcp | sed 's/.*://')
+          for i in $(seq 1 30); do
+            if curl -fsS "http://127.0.0.1:${port}/v1/health" >/dev/null; then
+              curl -fsS "http://127.0.0.1:${port}/v1/health"
+              curl -fsS "http://127.0.0.1:${port}/v1/dsvire/health"
+              code=$(curl -sS -o /tmp/dsvire-jobs.json -w '%{http_code}' \
+                "http://127.0.0.1:${port}/v1/dsvire/jobs")
+              test "$code" = 401
+              grep -q '"status":"unauthorized"' /tmp/dsvire-jobs.json
+              code=$(curl -sS -o /tmp/llm-unauthorized.json -w '%{http_code}' \
+                -H 'content-type: application/json' \
+                -d '{"model":"grok","messages":[]}' \
+                "http://127.0.0.1:${port}/v1/chat/completions")
+              test "$code" = 401
+              grep -q '"code":"unauthorized"' /tmp/llm-unauthorized.json
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs "$CI_CONTAINER"
+          exit 1
+      - name: Clean smoke resources
+        if: always()
+        run: |
+          docker rm -f "$CI_CONTAINER" 2>/dev/null || true
+          docker image rm "$CI_IMAGE" 2>/dev/null || true
+
+  docker:
+    name: Build + push Docker image
+    needs: [test]
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        run: |
+          REPO=ghcr.io/${{ github.repository_owner }}/tokito-ai
+          REPO=$(echo "$REPO" | tr '[:upper:]' '[:lower:]')
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            VERSION="${{ inputs.release_tag }}"
+          elif [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME}"
+          else
+            echo "release workflow requires a tag" >&2
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          {
+            echo "tags<<EOF"
+            echo "${REPO}:${VERSION}"
+            echo "${REPO}:latest"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+
+  release:
+    name: Create GitHub Release
+    needs: [docker]
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          generate_release_notes: true
+          body: |
+            ## tokito-ai ${{ env.RELEASE_TAG }}
+
+            ### Docker
+            ```
+            docker pull ghcr.io/${{ github.repository_owner }}/tokito-ai:${{ env.RELEASE_TAG }}
+            ```
+
+            Follow [`docs/DEPLOYMENT.md`](https://github.com/${{ github.repository }}/blob/${{ env.RELEASE_TAG }}/docs/DEPLOYMENT.md)
+            before pointing `https://api.tokito.dev` at a new build.

@@ -1,0 +1,190 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+CONFIG_FILE=${TOKITO_BACKUP_CONFIG:-/etc/tokito-cloud-backup.env}
+if [[ ! -r "$CONFIG_FILE" ]]; then
+  echo "backup config is not readable: $CONFIG_FILE" >&2
+  exit 78
+fi
+
+# shellcheck disable=SC1090
+source "$CONFIG_FILE"
+: "${BACKUP_ROOT:?set BACKUP_ROOT}"
+: "${TOKITO_AI_CONTAINER:?set TOKITO_AI_CONTAINER}"
+: "${TOKITO_AI_VOLUME:?set TOKITO_AI_VOLUME}"
+: "${AGE_RECIPIENT:?set AGE_RECIPIENT}"
+: "${OFFSITE_SSH_TARGET:?set OFFSITE_SSH_TARGET}"
+: "${OFFSITE_SSH_IDENTITY:?set OFFSITE_SSH_IDENTITY}"
+: "${OFFSITE_SSH_KNOWN_HOSTS:?set OFFSITE_SSH_KNOWN_HOSTS}"
+
+DAILY_KEEP=${DAILY_KEEP:-7}
+WEEKLY_KEEP=${WEEKLY_KEEP:-4}
+case "$BACKUP_ROOT" in
+  /*) ;;
+  *) echo "BACKUP_ROOT must be absolute" >&2; exit 78 ;;
+esac
+[[ "$DAILY_KEEP" =~ ^[1-9][0-9]*$ ]] || { echo "DAILY_KEEP must be positive" >&2; exit 78; }
+[[ "$WEEKLY_KEEP" =~ ^[1-9][0-9]*$ ]] || { echo "WEEKLY_KEEP must be positive" >&2; exit 78; }
+[[ "$AGE_RECIPIENT" == ssh-ed25519\ * || "$AGE_RECIPIENT" == ssh-rsa\ * || "$AGE_RECIPIENT" == age1* ]] || {
+  echo "AGE_RECIPIENT must be an age or SSH public recipient" >&2
+  exit 78
+}
+[[ -r "$OFFSITE_SSH_IDENTITY" ]] || { echo "off-site SSH identity is not readable" >&2; exit 78; }
+[[ -r "$OFFSITE_SSH_KNOWN_HOSTS" ]] || { echo "off-site known_hosts is not readable" >&2; exit 78; }
+[[ "$OFFSITE_SSH_TARGET" =~ ^[a-z_][a-z0-9_-]*@([A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])$ ]] || {
+  echo "OFFSITE_SSH_TARGET must be user@host without shell syntax" >&2
+  exit 78
+}
+
+umask 077
+install -d -m 0700 "$BACKUP_ROOT" "$BACKUP_ROOT/archives" "$BACKUP_ROOT/status" "$BACKUP_ROOT/.staging"
+install -d -m 0755 "$BACKUP_ROOT/metrics"
+exec 9>"$BACKUP_ROOT/backup.lock"
+flock -n 9 || { echo "another Tokito backup is running" >&2; exit 75; }
+
+timestamp=$(date -u +%Y%m%dT%H%M%SZ)
+started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+stage=$(mktemp -d "$BACKUP_ROOT/.staging/$timestamp.XXXXXX")
+if [[ $(id -u) -eq 0 ]]; then
+  chown 10001:10001 "$stage"
+fi
+plain="$stage/ai-data-$timestamp.tar.gz"
+encrypted="$stage/ai-data-$timestamp.tar.gz.age"
+checksum="$stage/ai-data-$timestamp.tar.gz.age.sha256"
+attempt_tmp="$BACKUP_ROOT/status/.last-attempt.json.tmp"
+success_tmp="$BACKUP_ROOT/status/.last-success.json.tmp"
+metrics_tmp="$BACKUP_ROOT/metrics/.backup.prom.tmp"
+
+json_string() {
+  python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$1"
+}
+
+write_metrics() {
+  local attempt_success=$1 last_success=0
+  if [[ -r "$BACKUP_ROOT/status/last-success.json" ]]; then
+    last_success=$(python3 -c '
+import datetime, json, sys
+with open(sys.argv[1], encoding="utf-8") as handle:
+    value = json.load(handle)["off_host_replicated_at"]
+print(int(datetime.datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()))
+' "$BACKUP_ROOT/status/last-success.json")
+  fi
+  printf '# HELP tokito_cloud_backup_last_attempt_success Whether the newest backup attempt completed and verified off-host.\n# TYPE tokito_cloud_backup_last_attempt_success gauge\ntokito_cloud_backup_last_attempt_success %s\n# HELP tokito_cloud_backup_last_offsite_success_timestamp_seconds Unix timestamp of the newest verified off-host recovery point.\n# TYPE tokito_cloud_backup_last_offsite_success_timestamp_seconds gauge\ntokito_cloud_backup_last_offsite_success_timestamp_seconds %s\n' \
+    "$attempt_success" "$last_success" > "$metrics_tmp"
+  chmod 0644 "$metrics_tmp"
+  mv -f "$metrics_tmp" "$BACKUP_ROOT/metrics/backup.prom"
+}
+
+refresh_metrics() {
+  if [[ -r "$BACKUP_ROOT/status/last-attempt.json" ]] && \
+      python3 -c 'import json,sys; raise SystemExit(json.load(open(sys.argv[1], encoding="utf-8"))["outcome"] != "success")' \
+        "$BACKUP_ROOT/status/last-attempt.json"; then
+    write_metrics 1
+  else
+    write_metrics 0
+  fi
+}
+
+write_attempt() {
+  local outcome=$1 detail=$2 finished_at
+  finished_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  printf '{\n  "schema_version": "tokito.cloud-backup-status.v1",\n  "outcome": %s,\n  "started_at": %s,\n  "finished_at": %s,\n  "detail": %s\n}\n' \
+    "$(json_string "$outcome")" "$(json_string "$started_at")" \
+    "$(json_string "$finished_at")" "$(json_string "$detail")" > "$attempt_tmp"
+  mv -f "$attempt_tmp" "$BACKUP_ROOT/status/last-attempt.json"
+  write_metrics "$([[ "$outcome" == success ]] && echo 1 || echo 0)"
+}
+
+cleanup() {
+  local code=$?
+  trap - EXIT
+  rm -f -- "$plain" "$encrypted" "$checksum" "$attempt_tmp" "$success_tmp" "$metrics_tmp"
+  rmdir "$stage" 2>/dev/null || true
+  if (( code != 0 )); then
+    write_attempt failure "backup command exited with status $code" || true
+  fi
+  exit "$code"
+}
+trap cleanup EXIT
+
+if [[ ${1:-} == --refresh-metrics ]]; then
+  refresh_metrics
+  trap - EXIT
+  rmdir "$stage"
+  exit 0
+fi
+[[ $# -eq 0 ]] || { echo "usage: tokito-cloud-backup [--refresh-metrics]" >&2; exit 64; }
+
+image_ref=$(docker inspect --format '{{.Config.Image}}' "$TOKITO_AI_CONTAINER")
+image_id=$(docker image inspect --format '{{.Id}}' "$image_ref")
+[[ -n "$image_ref" && -n "$image_id" ]] || { echo "cannot resolve running Cloud image" >&2; exit 69; }
+
+docker run --rm --user 10001:10001 \
+  -v "$TOKITO_AI_VOLUME:/data" -v "$stage:/backup" \
+  --entrypoint tokito-ai-backup "$image_ref" \
+  create /data "/backup/$(basename "$plain")"
+
+docker run --rm --user 10001:10001 \
+  -v "$stage:/backup:ro" --entrypoint tokito-ai-backup "$image_ref" \
+  verify "/backup/$(basename "$plain")"
+
+age --encrypt --recipient "$AGE_RECIPIENT" --output "$encrypted" "$plain"
+[[ -s "$encrypted" ]] || { echo "age produced an empty archive" >&2; exit 74; }
+(
+  cd "$stage"
+  sha256sum "$(basename "$encrypted")" > "$(basename "$checksum")"
+  sha256sum -c "$(basename "$checksum")" >/dev/null
+)
+
+archive_name=$(basename "$encrypted")
+archive_sha256=$(awk '{print $1}' "$checksum")
+archive_bytes=$(wc -c < "$encrypted" | tr -d ' ')
+final_archive="$BACKUP_ROOT/archives/$archive_name"
+final_checksum="$final_archive.sha256"
+
+mv "$encrypted" "$final_archive"
+mv "$checksum" "$final_checksum"
+chmod 0600 "$final_archive" "$final_checksum"
+
+ssh_options=(
+  -T -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15
+  -o ServerAliveInterval=15 -o ServerAliveCountMax=2
+  -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$OFFSITE_SSH_KNOWN_HOSTS"
+  -i "$OFFSITE_SSH_IDENTITY"
+)
+put_command="put $archive_name $archive_sha256 $archive_bytes"
+verify_command="verify $archive_name $archive_sha256 $archive_bytes"
+# Values are generated or regex/numeric validated above; the forced command
+# receives this exact client-expanded protocol string as SSH_ORIGINAL_COMMAND.
+# shellcheck disable=SC2029
+ssh "${ssh_options[@]}" "$OFFSITE_SSH_TARGET" "$put_command" < "$final_archive"
+# shellcheck disable=SC2029
+remote_receipt=$(ssh "${ssh_options[@]}" "$OFFSITE_SSH_TARGET" "$verify_command")
+python3 -c '
+import json, sys
+receipt = json.loads(sys.argv[1])
+expected = (sys.argv[2], sys.argv[3], int(sys.argv[4]))
+actual = (receipt.get("archive"), receipt.get("sha256"), receipt.get("bytes"))
+if receipt.get("outcome") != "verified" or actual != expected:
+    raise SystemExit(f"invalid off-site receipt: {receipt!r}")
+' "$remote_receipt" "$archive_name" "$archive_sha256" "$archive_bytes"
+replicated_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+finished_at=$replicated_at
+
+printf '{\n  "schema_version": "tokito.cloud-backup-status.v2",\n  "outcome": "success",\n  "started_at": %s,\n  "finished_at": %s,\n  "archive": %s,\n  "archive_sha256": %s,\n  "archive_bytes": %s,\n  "image_ref": %s,\n  "image_id": %s,\n  "off_host_replicated": true,\n  "off_host_replicated_at": %s\n}\n' \
+  "$(json_string "$started_at")" "$(json_string "$finished_at")" \
+  "$(json_string "$archive_name")" "$(json_string "$archive_sha256")" \
+  "$archive_bytes" "$(json_string "$image_ref")" "$(json_string "$image_id")" \
+  "$(json_string "$replicated_at")" > "$success_tmp"
+cp "$success_tmp" "$attempt_tmp"
+mv -f "$success_tmp" "$BACKUP_ROOT/status/last-success.json"
+mv -f "$attempt_tmp" "$BACKUP_ROOT/status/last-attempt.json"
+write_metrics 1
+
+python3 "$(dirname "$0")/tokito-cloud-backup-retention.py" \
+  --archive-dir "$BACKUP_ROOT/archives" --daily "$DAILY_KEEP" --weekly "$WEEKLY_KEEP"
+
+rm -f "$plain"
+trap - EXIT
+rmdir "$stage"
+echo "published verified encrypted backup $archive_name ($archive_bytes bytes)"

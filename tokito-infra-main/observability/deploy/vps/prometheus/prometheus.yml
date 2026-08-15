@@ -1,0 +1,32 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  scrape_timeout: 5s
+  external_labels:
+    environment: production
+    service: tokito-cloud
+
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
+scrape_configs:
+  - job_name: tokito-cloud-dsvire
+    metrics_path: /v1/dsvire/metrics
+    scheme: http
+    authorization:
+      type: Bearer
+      credentials_file: /run/secrets/metrics-token
+    static_configs:
+      - targets: [ai:8080]
+        labels:
+          component: dsvire-orchestration
+  - job_name: tokito-cloud-backup
+    static_configs:
+      - targets: [node-exporter:9100]
+        labels:
+          component: offsite-recovery
+  - job_name: tokito-dsvire-query-canary
+    static_configs:
+      - targets: [dsvire-query-canary:9119]
+        labels:
+          component: query-api-slo

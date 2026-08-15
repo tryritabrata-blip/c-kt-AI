@@ -1,0 +1,36 @@
+apply plugin: 'com.android.library'
+
+group = 'dev.tokito.companion'
+version = '0.1.2'
+
+def expoModulesCorePlugin = new File(project(":expo-modules-core").projectDir.absolutePath, "ExpoModulesCorePlugin.gradle")
+apply from: expoModulesCorePlugin
+applyKotlinExpoModulesCorePlugin()
+useCoreDependencies()
+useDefaultAndroidSdkVersions()
+useExpoPublishing()
+
+android {
+  namespace "dev.tokito.companion.ffi"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.2"
+    consumerProguardFiles 'proguard-rules.pro'
+  }
+  sourceSets {
+    main {
+      jniLibs.srcDirs = ['src/main/jniLibs']
+    }
+  }
+  packaging {
+    jniLibs {
+      keepDebugSymbols += ['**/libtokito_companion_ffi.so']
+    }
+  }
+}
+
+dependencies {
+  // UniFFI Kotlin bindings require JNA:
+  // https://mozilla.github.io/uniffi-rs/latest/kotlin/gradle.html
+  implementation "net.java.dev.jna:jna:5.14.0@aar"
+}

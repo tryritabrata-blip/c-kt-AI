@@ -1,0 +1,35 @@
+# Approach A — site block for mcp.tokito.dev, served by hana-chat's existing Caddy.
+#
+# This file is owned by the tokito-mcp deploy and lives OUTSIDE hana-chat's
+# release dir (host path /opt/tokito-mcp/deploy/vps/caddy-sites/), so it survives
+# every hana-chat deploy. hana-chat's Caddy picks it up via a one-time
+# `import /etc/caddy/sites-enabled/*.caddy` line + a read-only mount of this dir
+# (see README.md §A — both changes go in the hana-chat repo so they're durable).
+#
+# Caddy auto-provisions a Let's Encrypt cert for this hostname on first request,
+# reusing the ACME setup already configured in hana-chat's base Caddyfile.
+
+mcp.tokito.dev {
+	encode zstd gzip
+
+	# `security_headers` snippet is defined in hana-chat's base Caddyfile; it is
+	# in scope because this file is imported into the same Caddy config.
+	import security_headers
+
+	# --- Edge auth (deferred to board #14: auth + rate limiting + CORS) ----------
+	# The server itself has NO auth. Until #14 lands, optionally gate with a
+	# shared bearer token set on Caddy's env (TOKITO_MCP_BEARER). Uncomment:
+	#
+	#   @unauthorized not header Authorization "Bearer {$TOKITO_MCP_BEARER}"
+	#   respond @unauthorized "unauthorized" 401
+	# -----------------------------------------------------------------------------
+
+	reverse_proxy tokito-mcp:8090 {
+		# /mcp validates Host (DNS-rebinding guard), only localhost/127.0.0.1 until
+		# allowed_hosts is plumbed (board #9). Rewrite so proxied /mcp is accepted.
+		# Once #9 lands, allow mcp.tokito.dev and drop this.
+		header_up Host localhost
+		health_uri /v1/health
+		health_interval 30s
+	}
+}

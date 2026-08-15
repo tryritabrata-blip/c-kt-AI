@@ -1,0 +1,22 @@
+[package]
+name = "tokito-ai-dsvire-jobs"
+description = "Durable, tenant-scoped DS-ViRe upload and indexing jobs."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+repository.workspace = true
+
+[dependencies]
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[[bin]]
+name = "dsvire-queue-benchmark"
+path = "src/bin/queue_benchmark.rs"

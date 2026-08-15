@@ -1,0 +1,16 @@
+[package]
+name = "tokito-ai-metering"
+description = "Usage events, rate limits, and quota exhaustion responses."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+repository.workspace = true
+
+[dependencies]
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde_json = "1"
+tracing = "0.1"
+
+[dev-dependencies]
+tempfile = "3"

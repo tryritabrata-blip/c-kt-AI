@@ -1,0 +1,27 @@
+[package]
+name = "tokito-ai-companion"
+description = "Tokito Companion project sync, artifacts, and proposal decisions."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+repository.workspace = true
+
+[dependencies]
+async-stream = "0.3"
+axum = "0.7"
+bytes = "1"
+hex = "0.4"
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["sync", "rt", "macros"] }
+tokito-ai-auth = { path = "../auth" }
+tokito-ai-dsvire-jobs = { path = "../dsvire-jobs" }
+tracing = "0.1"
+
+[dev-dependencies]
+http-body-util = "0.1"
+tower = { version = "0.5", features = ["util"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

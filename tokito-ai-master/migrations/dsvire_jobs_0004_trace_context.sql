@@ -1,0 +1,1 @@
+ALTER TABLE dsvire_jobs ADD COLUMN traceparent TEXT NOT NULL DEFAULT '';

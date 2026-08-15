@@ -1,0 +1,47 @@
+{
+  "name": "@tokito/companion-mobile",
+  "version": "0.2.1",
+  "private": true,
+  "description": "Tokito Companion mobile workspace — production Tokito Cloud auth and realtime sync through the native UniFFI client",
+  "main": "index.ts",
+  "scripts": {
+    "start": "expo start",
+    "android": "expo run:android",
+    "prebuild:android": "expo prebuild --platform android --non-interactive",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src/ index.ts",
+    "test": "node --import tsx --test src/cloud.test.ts src/auth/AuthService.test.ts src/api/cloudHttp.test.ts",
+    "forbid-js": "node scripts/forbid-js.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@expo-google-fonts/inter": "^0.4.2",
+    "expo": "^57.0.9",
+    "expo-asset": "~57.0.8",
+    "expo-constants": "~57.0.8",
+    "expo-font": "~57.0.1",
+    "expo-navigation-bar": "~57.0.2",
+    "expo-secure-store": "~57.0.1",
+    "expo-splash-screen": "~57.0.4",
+    "expo-status-bar": "~57.0.1",
+    "expo-system-ui": "~57.0.2",
+    "phosphor-react-native": "^3.0.6",
+    "react": "^19.2.3",
+    "react-native": "^0.86.2",
+    "react-native-svg": "15.15.4",
+    "react-native-webview": "13.16.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.2.17",
+    "@typescript-eslint/eslint-plugin": "^8.65.0",
+    "@typescript-eslint/parser": "^8.65.0",
+    "babel-preset-expo": "~57.0.0",
+    "eslint": "^10.8.0",
+    "tsx": "^4.19.2",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.65.0"
+  }
+}
