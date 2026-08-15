@@ -104,6 +104,15 @@ Architecture summaries: [docs/AI_HARNESS.md](../docs/AI_HARNESS.md). Deferred wo
 - `LlmProvider::stream` is implemented on all production adapters. Responses hosts (`api.x.ai`, `api.openai.com`) consume typed SSE (`response.output_text.delta`, …); Anthropic/Gemini/OpenAI-compat emit OpenAI-shaped `choices[].delta` chunks so the runner reuses one parser.
 - On a missing `usage` block in the response, `runner::approx_tokens` produces a conservative estimate (4 chars/token) for reconciliation + logs a warn. `services::llm::usage_tokens` accepts both OpenAI (`prompt_tokens`/`completion_tokens`) and Responses (`input_tokens`/`output_tokens`) naming so the runner stays provider-agnostic.
 
+## Upstream throttling is absorbed in the provider, not the runner
+
+**Why.** One run fires many chat-completions calls back-to-back, so a per-request cooldown on the configured gateway aborts the whole run mid-way — the user sees "Run stopped before making changes" with no upstream error worth showing. Free tiers of OpenAI-compatible routers enforce exactly that (LiteRouter: ~7s between messages), and they do not all use `429` — LiteRouter answers `403` with `{"error":"[LiteRouter] Rate limit exceeded for your tier …"}`.
+
+**How to apply.**
+- `OpenAiCompatProvider::send_with_retry` wraps both `complete` and `stream`: up to `MAX_ATTEMPTS` sends, honouring `Retry-After` when present and otherwise backing off `8s → 16s → …` capped at 60s.
+- Retry classification is `is_retryable(status, body)` — `429` and `5xx` by status, plus a body sniff for "rate limit" / "too many requests" so non-standard statuses still retry. Auth failures (`401`) must stay non-retryable.
+- The runner has no retry logic of its own; keep throttling concerns in the provider adapter.
+
 ## Server-side web_search is per-agent opt-in
 
 **Why.** OpenAI/xAI `web_search` on `/v1/responses` is real-time, returns `citations: [url]`, and costs per search. Planner can use it only when MCP/catalog grounding cannot answer a needed public datasheet/MPN fact. Editor agents emit typed `propose_*` ops only — turning search on for them would burn budget for no benefit.
