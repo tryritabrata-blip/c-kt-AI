@@ -1,0 +1,8 @@
+[patch."https://github.com/TokitoAI/tokito-catalog"]
+tokito-catalog = { path = "../tokito-catalog-master" }
+
+[patch."https://github.com/TokitoAI/tokito-schematic-core"]
+tokito-schematic-core = { path = "../tokito-schematic-core-master" }
+
+[patch."https://github.com/TokitoAI/ui"]
+tokito_ui = { path = "../ui-master" }
